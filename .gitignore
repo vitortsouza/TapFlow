@@ -1,0 +1,17 @@
+# Gradle / Android
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# APKs analisados (grandes, ficam só na máquina)
+apks/
+
+# Sistema
+.DS_Store
+Thumbs.db

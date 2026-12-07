@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.TapFlow" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#FF5BD1A6</item>
+        <item name="android:colorAccent">#FF5BD1A6</item>
+        <item name="android:windowBackground">#FF101014</item>
+        <item name="android:navigationBarColor">#FF101014</item>
+        <item name="android:statusBarColor">#FF101014</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.TapFlow.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FF5BD1A6</item>
+        <item name="android:windowBackground">#FF1B1B22</item>
+    </style>
+</resources>

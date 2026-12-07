@@ -1,0 +1,181 @@
+package br.com.tapflow.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+enum class StepType { TAP, LONG_PRESS, SWIPE, WAIT }
+
+/** Um passo de um script. Coordenadas normalizadas (0..1) em relação à tela. */
+data class Step(
+    var type: StepType = StepType.TAP,
+    var x: Float = 0.5f,
+    var y: Float = 0.5f,
+    var x2: Float = 0.5f,
+    var y2: Float = 0.5f,
+    var holdMs: Long = 40L,
+    var durationMs: Long = 240L,
+    var delayMs: Long = 300L,
+    /** Caminho do swipe em pares [x0,y0,x1,y1,...] normalizados. Vazio = linha reta (x,y)->(x2,y2). */
+    var path: MutableList<Float> = mutableListOf()
+) {
+    val isSwipe: Boolean get() = type == StepType.SWIPE
+
+    fun summary(): String = when (type) {
+        StepType.TAP -> "Toque"
+        StepType.LONG_PRESS -> "Toque longo"
+        StepType.SWIPE -> "Deslizar"
+        StepType.WAIT -> "Espera"
+    }
+
+    fun totalMs(): Long = delayMs + when (type) {
+        StepType.SWIPE -> durationMs
+        StepType.WAIT -> 0L
+        else -> holdMs
+    }
+
+    fun copyDeep(): Step = copy(path = path.toMutableList())
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("type", type.name)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("x2", x2.toDouble())
+        put("y2", y2.toDouble())
+        put("holdMs", holdMs)
+        put("durationMs", durationMs)
+        put("delayMs", delayMs)
+        if (type == StepType.SWIPE && path.isNotEmpty()) {
+            put("path", JSONArray(path.map { it.toDouble() }))
+        }
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): Step {
+            val step = Step()
+            step.type = runCatching { StepType.valueOf(o.optString("type", "TAP")) }.getOrDefault(StepType.TAP)
+            step.x = o.optDouble("x", 0.5).toFloat()
+            step.y = o.optDouble("y", 0.5).toFloat()
+            step.x2 = o.optDouble("x2", step.x.toDouble()).toFloat()
+            step.y2 = o.optDouble("y2", step.y.toDouble()).toFloat()
+            step.holdMs = o.optLong("holdMs", 40L)
+            step.durationMs = o.optLong("durationMs", 240L)
+            step.delayMs = o.optLong("delayMs", 300L)
+            o.optJSONArray("path")?.let { arr ->
+                for (i in 0 until arr.length()) step.path.add(arr.optDouble(i, 0.0).toFloat())
+            }
+            return step
+        }
+    }
+}
+
+/** Gatilho por texto/ID de botão (P2). type = "none" | "text" | "viewId" | "notification". */
+data class Trigger(
+    var type: String = "none",
+    var value: String = "",
+    var packageName: String = "",
+    var once: Boolean = false,
+    var lastFiredAt: Long = 0L
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("type", type); put("value", value); put("packageName", packageName)
+        put("once", once); put("lastFiredAt", lastFiredAt)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject) = Trigger(
+            type = o.optString("type", "none"),
+            value = o.optString("value", ""),
+            packageName = o.optString("packageName", ""),
+            once = o.optBoolean("once", false),
+            lastFiredAt = o.optLong("lastFiredAt", 0L)
+        )
+    }
+}
+
+/** Agendamento diário (P2). */
+data class Schedule(var hour: Int = 8, var minute: Int = 0, var enabled: Boolean = false) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("hour", hour); put("minute", minute); put("enabled", enabled)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject) = Schedule(
+            o.optInt("hour", 8), o.optInt("minute", 0), o.optBoolean("enabled", false)
+        )
+    }
+}
+
+data class Script(
+    var id: String = UUID.randomUUID().toString(),
+    var name: String = "Novo script",
+    var targetPackage: String = "",
+    var delayMs: Long = 1000L,
+    var repeat: Int = 0,
+    var jitterTimePct: Int = 0,
+    var jitterPosPx: Int = 0,
+    var recW: Int = 1080,
+    var recH: Int = 2340,
+    var steps: MutableList<Step> = mutableListOf(),
+    var trigger: Trigger? = null,
+    var schedule: Schedule? = null,
+    var createdAt: Long = System.currentTimeMillis(),
+    var updatedAt: Long = System.currentTimeMillis()
+) {
+    fun estimatedMs(): Long {
+        if (steps.isEmpty()) return 0L
+        val one = steps.sumOf { it.totalMs() }
+        return one + delayMs
+    }
+
+    fun summaryLine(): String {
+        val secs = estimatedMs() / 1000.0
+        val n = steps.size
+        val passo = if (n == 1) "1 passo" else "$n passos"
+        return "$passo · ${"%.1f".format(secs)} s por ciclo"
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("version", 1)
+        put("id", id)
+        put("name", name)
+        put("targetPackage", targetPackage)
+        put("delayMs", delayMs)
+        put("repeat", repeat)
+        put("jitterTimePct", jitterTimePct)
+        put("jitterPosPx", jitterPosPx)
+        put("recW", recW)
+        put("recH", recH)
+        put("createdAt", createdAt)
+        put("updatedAt", updatedAt)
+        trigger?.let { put("trigger", it.toJson()) }
+        schedule?.let { put("schedule", it.toJson()) }
+        val arr = JSONArray()
+        steps.forEach { arr.put(it.toJson()) }
+        put("steps", arr)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): Script {
+            val s = Script()
+            s.id = o.optString("id", UUID.randomUUID().toString())
+            s.name = o.optString("name", "Script")
+            s.targetPackage = o.optString("targetPackage", "")
+            s.delayMs = o.optLong("delayMs", 1000L)
+            s.repeat = o.optInt("repeat", 0)
+            s.jitterTimePct = o.optInt("jitterTimePct", 0)
+            s.jitterPosPx = o.optInt("jitterPosPx", 0)
+            s.recW = o.optInt("recW", 1080)
+            s.recH = o.optInt("recH", 2340)
+            s.createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            s.updatedAt = o.optLong("updatedAt", s.createdAt)
+            o.optJSONObject("trigger")?.let { s.trigger = Trigger.fromJson(it) }
+            o.optJSONObject("schedule")?.let { s.schedule = Schedule.fromJson(it) }
+            val arr = o.optJSONArray("steps") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { s.steps.add(Step.fromJson(it)) }
+            }
+            return s
+        }
+    }
+}

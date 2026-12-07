@@ -1,0 +1,174 @@
+package br.com.tapflow.overlay
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings as AndroidSettings
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Toast
+import br.com.tapflow.access.TapService
+import br.com.tapflow.core.Script
+import br.com.tapflow.data.Settings
+import br.com.tapflow.playback.Player
+
+/**
+ * Ponto único de controle das sobreposições (painel, pinos, gravação).
+ * Tudo vive dentro do processo do serviço de acessibilidade.
+ */
+object Overlays {
+
+    private var service: TapService? = null
+    private var panel: PanelOverlay? = null
+    private var points: PointOverlay? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    val isAttached: Boolean get() = service != null
+    val panelShown: Boolean get() = panel?.isShown == true
+
+    fun attach(svc: TapService) {
+        service = svc
+        if (Settings(svc).panelEnabled) showPanel()
+    }
+
+    fun detach() {
+        panel?.hide()
+        panel = null
+        points?.hide()
+        points = null
+        service = null
+    }
+
+    fun showPanel() {
+        val svc = service ?: return
+        main.post {
+            if (panel == null) panel = PanelOverlay(svc)
+            panel?.show()
+        }
+    }
+
+    fun hidePanel() {
+        main.post {
+            panel?.hide()
+        }
+    }
+
+    fun togglePanel() {
+        if (panelShown) hidePanel() else showPanel()
+        main.postDelayed({ refreshPanel() }, 120)
+    }
+
+    fun refreshPanel() {
+        panel?.let { p ->
+            if (!p.isShown) p.show()
+            p.render()
+        }
+    }
+
+    fun openApp() {
+        val ctx = service ?: return
+        val intent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        runCatching { ctx.startActivity(intent) }
+    }
+
+    // ----- pinos -----
+
+    fun showPoints(script: Script) {
+        val svc = service ?: return
+        val settings = Settings(svc)
+        main.post {
+            if (points == null) points = PointOverlay(svc)
+            points?.bind(script, settings.pointOpacity, settings.showPoints)
+        }
+    }
+
+    fun hidePoints() {
+        main.post {
+            points?.hide()
+            points = null
+        }
+    }
+
+    fun highlightPin(index: Int) {
+        main.post { points?.highlight(index) }
+    }
+
+    fun setPointsVisible(visible: Boolean) {
+        main.post { points?.setVisible(visible) }
+    }
+
+    // ----- utilidades -----
+
+    fun toast(ctx: Context, msg: String) {
+        main.post { Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_SHORT).show() }
+    }
+
+    fun hasOverlayPermission(ctx: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) AndroidSettings.canDrawOverlays(ctx) else true
+
+    /** Tipo de janela: overlay de acessibilidade quando possível, senão overlay normal. */
+    fun overlayType(): Int =
+        if (service != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+
+    fun windowManager(ctx: Context): WindowManager =
+        ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+    fun addOverlay(ctx: Context, view: android.view.View, params: WindowManager.LayoutParams) {
+        params.format = PixelFormat.TRANSLUCENT
+        params.gravity = params.gravity or Gravity.TOP or Gravity.START
+        windowManager(ctx).addView(view, params)
+    }
+
+    fun removeOverlay(ctx: Context, view: android.view.View) {
+        runCatching { windowManager(ctx).removeViewImmediate(view) }
+    }
+
+    // ----- notificação -----
+
+    private const val CH_ID = "tapflow_status"
+    private const val NOTIF_ID = 4711
+
+    fun showNotification(ctx: Context, scriptName: String) {
+        if (!Settings(ctx).showNotification) return
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = android.app.NotificationChannel(
+                CH_ID, "Execução", android.app.NotificationManager.IMPORTANCE_LOW
+            ).apply { setShowBadge(false) }
+            nm.createNotificationChannel(ch)
+        }
+        val open = android.app.PendingIntent.getActivity(
+            ctx, 0,
+            Intent(ctx, Class.forName("br.com.tapflow.ui.MainActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            android.app.Notification.Builder(ctx, CH_ID) else @Suppress("DEPRECATION") android.app.Notification.Builder(ctx)
+        val notif = b.setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle("TapFlow executando")
+            .setContentText(scriptName)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .build()
+        runCatching { nm.notify(NOTIF_ID, notif) }
+    }
+
+    fun hideNotification(ctx: Context) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        runCatching { nm.cancel(NOTIF_ID) }
+    }
+
+    fun panelStateFromPlayer(): PanelState = PanelState(
+        running = Player.state.value.running,
+        paused = Player.state.value.paused,
+        index = Player.state.value.index,
+        total = Player.state.value.total,
+        pointsVisible = Player.state.value.pointsVisible,
+        scriptName = Player.state.value.scriptName
+    )
+}

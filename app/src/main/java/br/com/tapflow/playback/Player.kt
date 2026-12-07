@@ -1,0 +1,277 @@
+package br.com.tapflow.playback
+
+import android.content.Context
+import android.graphics.Path
+import android.os.SystemClock
+import br.com.tapflow.access.TapService
+import br.com.tapflow.core.Script
+import br.com.tapflow.core.Step
+import br.com.tapflow.core.StepType
+import br.com.tapflow.data.ScriptRepo
+import br.com.tapflow.data.Settings
+import br.com.tapflow.overlay.Overlays
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.random.Random
+
+data class PlayState(
+    val running: Boolean = false,
+    val paused: Boolean = false,
+    val index: Int = 0,
+    val total: Int = 0,
+    val cycles: Int = 0,
+    val scriptId: String = "",
+    val scriptName: String = "",
+    val pointsVisible: Boolean = true
+) {
+    val progress: Float get() = if (total <= 0) 0f else index.toFloat() / total
+}
+
+/**
+ * Executa um script: espera o atraso, dispara o gesto e só então segue para o próximo
+ * (encadeado pelo callback do gesto, nunca por sleep fixo).
+ */
+object Player {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
+    private var service: TapService? = null
+    private var appCtx: Context? = null
+
+    private val _state = MutableStateFlow(PlayState())
+    val state: StateFlow<PlayState> = _state
+
+    private var current: Script? = null
+
+    fun attach(svc: TapService) {
+        service = svc
+        appCtx = svc.applicationContext
+    }
+
+    fun detach() {
+        stop()
+        service = null
+    }
+
+    fun isRunning(): Boolean = _state.value.running
+
+    /** Chamado pelo painel: alterna play/pause, usando o último script executado. */
+    fun toggleFromPanel(ctx: Context) {
+        appCtx = ctx.applicationContext
+        val st = _state.value
+        when {
+            st.running && st.paused -> resume()
+            st.running -> pause()
+            else -> {
+                val repo = ScriptRepo(ctx)
+                val script = current
+                    ?: repo.lastPlayedId()?.let { repo.get(it) }
+                    ?: repo.list().firstOrNull()
+                if (script == null) {
+                    Overlays.toast(ctx, "Nenhum script. Toque em + para gravar.")
+                    return
+                }
+                start(ctx, script)
+            }
+        }
+    }
+
+    fun start(ctx: Context, script: Script) {
+        appCtx = ctx.applicationContext
+        val svc = service
+        if (svc == null) {
+            Overlays.toast(ctx, "Ative o serviço de acessibilidade do TapFlow")
+            return
+        }
+        if (script.steps.isEmpty()) {
+            Overlays.toast(ctx, "Script sem passos")
+            return
+        }
+        stopInternal()
+        current = script
+        ScriptRepo(ctx).rememberLastPlayed(script.id)
+
+        val settings = Settings(ctx)
+        val startPoints = settings.showPoints
+        _state.value = PlayState(
+            running = true, paused = false, index = 0, total = script.steps.size,
+            cycles = 0, scriptId = script.id, scriptName = script.name, pointsVisible = startPoints
+        )
+
+        if (settings.showNotification) Overlays.showNotification(ctx, script.name)
+        Overlays.showPoints(script)
+
+        val target = script.targetPackage
+        if (target.isNotBlank()) launchTargetApp(ctx, target)
+
+        job = scope.launch {
+            var cycle = 0
+            try {
+                while (true) {
+                    cycle++
+                    for ((i, step) in script.steps.withIndex()) {
+                        if (!_state.value.running) break
+                        waitWhilePaused()
+                        _state.value = _state.value.copy(index = i, cycles = cycle)
+                        Overlays.highlightPin(i)
+                        val delayMs = jitterDelay(step.delayMs, script.jitterTimePct, settings)
+                        delay(delayMs)
+                        waitWhilePaused()
+                        perform(svc, step, script, settings)
+                    }
+                    if (!_state.value.running) break
+                    if (script.repeat > 0 && cycle >= script.repeat) break
+                    _state.value = _state.value.copy(index = 0)
+                    delay(script.delayMs.coerceAtLeast(0L).scaled(settings.speedPct))
+                }
+            } finally {
+                val finishedScript = script.name
+                _state.value = PlayState(
+                    running = false, paused = false, index = 0, total = 0,
+                    cycles = 0, scriptId = "", scriptName = "", pointsVisible = false
+                )
+                Overlays.hidePoints()
+                Overlays.hideNotification(ctx)
+                Overlays.refreshPanel()
+                Overlays.toast(appCtx ?: ctx, "Fim: $finishedScript")
+                job = null
+            }
+        }
+    }
+
+    fun pause() {
+        if (!_state.value.running) return
+        _state.value = _state.value.copy(paused = true)
+        Overlays.refreshPanel()
+    }
+
+    fun resume() {
+        if (!_state.value.running) return
+        _state.value = _state.value.copy(paused = false)
+        Overlays.refreshPanel()
+    }
+
+    fun togglePoints() {
+        val visible = !_state.value.pointsVisible
+        _state.value = _state.value.copy(pointsVisible = visible)
+        appCtx?.let { Settings(it).showPoints = visible }
+        Overlays.setPointsVisible(visible)
+    }
+
+    fun stop() {
+        if (!_state.value.running) {
+            stopInternal()
+            return
+        }
+        _state.value = _state.value.copy(running = false, paused = false)
+        stopInternal()
+    }
+
+    private fun stopInternal() {
+        val j = job
+        job = null
+        if (j != null) {
+            scope.launch { j.cancelAndJoin() }
+        }
+        Overlays.hidePoints()
+        appCtx?.let {
+            Overlays.hideNotification(it)
+            Overlays.refreshPanel()
+        }
+    }
+
+    private suspend fun waitWhilePaused() {
+        while (_state.value.running && _state.value.paused) delay(60)
+    }
+
+    private fun jitterDelay(base: Long, pct: Int, settings: Settings): Long {
+        val totalPct = (pct + settings.jitterTimePct).coerceIn(0, 40)
+        val jittered = if (totalPct <= 0) base else {
+            val delta = (base * totalPct / 100.0).toLong()
+            base + if (delta > 0) Random.nextLong(-delta, delta + 1) else 0
+        }
+        return jittered.coerceAtLeast(0L).scaled(settings.speedPct)
+    }
+
+    private fun Long.scaled(speedPct: Int): Long =
+        if (speedPct == 100 || this <= 0) this else (this * 100.0 / speedPct).toLong()
+
+    private suspend fun perform(svc: TapService, step: Step, script: Script, settings: Settings) {
+        when (step.type) {
+            StepType.WAIT -> return
+            StepType.SWIPE -> {
+                val pts = swipePoints(step, svc, script, settings)
+                val dur = step.durationMs.coerceIn(30L, 5000L)
+                awaitGesture(svc, pointsPath(pts), dur)
+            }
+            else -> {
+                val px = step.x * svc.screenW + posJitter(script, settings, svc)
+                val py = step.y * svc.screenH + posJitter(script, settings, svc)
+                val hold = if (step.type == StepType.LONG_PRESS) step.holdMs.coerceAtLeast(200L)
+                else step.holdMs.coerceIn(1L, 200L)
+                awaitGesture(svc, pointsPath(listOf(px to py)), hold)
+            }
+        }
+    }
+
+    private fun posJitter(script: Script, settings: Settings, svc: TapService): Float {
+        val px = (script.jitterPosPx + settings.jitterPosPx).coerceIn(0, 40)
+        if (px <= 0) return 0f
+        return Random.nextInt(-px, px + 1).toFloat()
+    }
+
+    private fun swipePoints(step: Step, svc: TapService, script: Script, settings: Settings): List<Pair<Float, Float>> {
+        val w = svc.screenW.toFloat()
+        val h = svc.screenH.toFloat()
+        val jx = posJitter(script, settings, svc)
+        val jy = posJitter(script, settings, svc)
+        if (step.path.size >= 4) {
+            val out = ArrayList<Pair<Float, Float>>(step.path.size / 2)
+            var i = 0
+            while (i + 1 < step.path.size) {
+                out.add(step.path[i] * w + jx to step.path[i + 1] * h + jy)
+                i += 2
+            }
+            return out
+        }
+        return listOf(step.x * w + jx to step.y * h + jy, step.x2 * w + jx to step.y2 * h + jy)
+    }
+
+    private fun pointsPath(pts: List<Pair<Float, Float>>): Path = Path().apply {
+        if (pts.isEmpty()) return@apply
+        moveTo(pts[0].first, pts[0].second)
+        for (i in 1 until pts.size) lineTo(pts[i].first, pts[i].second)
+    }
+
+    private suspend fun awaitGesture(svc: TapService, path: Path, durationMs: Long): Boolean =
+        suspendCancellableCoroutine { cont ->
+            service?.let { s ->
+                s.dispatchPath(path, durationMs) { ok ->
+                    if (cont.isActive) cont.resume(ok)
+                }
+            } ?: cont.resume(false)
+        }
+
+    private fun launchTargetApp(ctx: Context, pkg: String) {
+        runCatching {
+            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(intent)
+                Thread.sleep(600)
+            }
+        }
+    }
+
+    /** Mede o tempo real de um ciclo (usado pela UI de testes). */
+    fun startMeasure(): Long = SystemClock.uptimeMillis()
+}

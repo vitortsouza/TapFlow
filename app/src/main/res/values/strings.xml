@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TapFlow</string>
+    <string name="accessibility_description">O TapFlow usa este serviço para executar os toques e gestos gravados e para capturar os toques durante a gravação. Nenhum dado sai do aparelho.</string>
+</resources>
