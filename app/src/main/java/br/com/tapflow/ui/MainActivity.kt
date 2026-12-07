@@ -35,6 +35,35 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         build()
+        br.com.tapflow.data.Shortcuts.publish(this, repo.list())
+        if (intent?.getStringExtra("action") == "record") {
+            intent.removeExtra("action")
+            root.post { startRecording() }
+        }
+    }
+
+    private fun importFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        runCatching { startActivityForResult(intent, 800) }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 800 && resultCode == RESULT_OK && data?.data != null) {
+            val text = runCatching {
+                contentResolver.openInputStream(data.data!!)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            val script = text?.let { repo.importText(it) }
+            if (script != null) {
+                Overlays.toast(this, "Importado: ${script.name}")
+                build()
+            } else {
+                Overlays.toast(this, "Arquivo inválido")
+            }
+        }
     }
 
     private fun build() {
@@ -51,8 +80,24 @@ class MainActivity : Activity() {
         scroll.addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(scroll)
 
-        root.addView(Ui.tv(this, "TapFlow", 30f, Ui.FG, true))
-        root.addView(Ui.tv(this, "Grave seus toques uma vez. Repita quando quiser.", 13f, Ui.MUTED))
+        val head = Ui.row(this)
+        val headCol = Ui.column(this)
+        headCol.addView(Ui.tv(this, "TapFlow", 30f, Ui.FG, true))
+        headCol.addView(Ui.tv(this, "Grave seus toques uma vez. Repita quando quiser.", 13f, Ui.MUTED))
+        head.addView(headCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val importBtn = Ui.tv(this, "⤓", 20f, Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { importFile() }
+        }
+        head.addView(importBtn, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 38f), Ui.dp(this@MainActivity, 40f)))
+        val settingsBtn = Ui.tv(this, "⚙", 20f, Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
+        head.addView(settingsBtn, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 38f), Ui.dp(this@MainActivity, 40f)))
+        root.addView(head, Ui.matchWrap())
         root.addView(Ui.spacer(this, 16f))
 
         if (!TapService.isConnected) root.addView(permissionCard())

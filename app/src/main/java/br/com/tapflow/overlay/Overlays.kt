@@ -169,16 +169,28 @@ object Overlays {
         }
         val open = android.app.PendingIntent.getActivity(
             ctx, 0,
-            Intent(ctx, Class.forName("br.com.tapflow.ui.MainActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(ctx, br.com.tapflow.ui.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             android.app.PendingIntent.FLAG_IMMUTABLE
         )
+        fun action(code: Int, action: String, label: String): android.app.Notification.Action {
+            val pi = android.app.PendingIntent.getBroadcast(
+                ctx, code,
+                Intent(ctx, br.com.tapflow.receiver.ControlReceiver::class.java).setAction(action),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            return android.app.Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(ctx, code), label, pi).build()
+        }
         val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             android.app.Notification.Builder(ctx, CH_ID) else @Suppress("DEPRECATION") android.app.Notification.Builder(ctx)
-        val notif = b.setSmallIcon(android.R.drawable.ic_menu_mylocation)
+        val notif = b.setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("TapFlow executando")
             .setContentText(scriptName)
             .setOngoing(true)
             .setContentIntent(open)
+            .addAction(action(android.R.drawable.ic_media_pause, br.com.tapflow.receiver.ControlReceiver.ACTION_PAUSE, "Pausar"))
+            .addAction(action(android.R.drawable.ic_menu_view, br.com.tapflow.receiver.ControlReceiver.ACTION_POINTS, "Cliques"))
+            .addAction(action(android.R.drawable.ic_menu_close_clear_cancel, br.com.tapflow.receiver.ControlReceiver.ACTION_STOP, "Parar"))
             .build()
         runCatching { nm.notify(NOTIF_ID, notif) }
     }

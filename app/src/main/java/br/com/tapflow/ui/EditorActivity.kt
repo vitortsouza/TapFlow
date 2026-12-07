@@ -2,6 +2,7 @@ package br.com.tapflow.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
@@ -93,7 +94,12 @@ class EditorActivity : Activity() {
             setOnClickListener { test() }
         }
         header.addView(play, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 40f)))
-        header.addView(Ui.tv(this, "  ", 4f))
+        val moreBtn = Ui.tv(this, "⋮", 20f, Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { scriptMenu() }
+        }
+        header.addView(moreBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 34f), Ui.dp(this@EditorActivity, 40f)))
         rootView.addView(header, Ui.matchWrap())
         rootView.addView(Ui.spacer(this, 10f))
 
@@ -176,6 +182,112 @@ class EditorActivity : Activity() {
                     repo.save(script)
                     updateHeader()
                 }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun scriptMenu() {
+        val items = arrayOf("Configurar execução", "Compartilhar", "Exportar arquivo", "Duplicar", "Excluir")
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle(script.name)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> execOptions()
+                    1 -> share()
+                    2 -> exportFile()
+                    3 -> {
+                        val copy = repo.duplicate(script)
+                        finish()
+                        startActivity(intent.putExtra(EXTRA_ID, copy.id))
+                    }
+                    4 -> confirmDelete()
+                }
+            }
+            .show()
+    }
+
+    private fun share() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, repo.exportText(script))
+            putExtra(Intent.EXTRA_SUBJECT, "TapFlow · ${script.name}")
+        }
+        runCatching { startActivity(Intent.createChooser(intent, "Compartilhar script")) }
+    }
+
+    private fun exportFile() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "tapflow-${script.name.replace(' ', '-')}.json")
+        }
+        runCatching { startActivityForResult(intent, 700) }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 700 && resultCode == RESULT_OK && data?.data != null) {
+            runCatching {
+                contentResolver.openOutputStream(data.data!!)?.use { out ->
+                    out.write(repo.exportText(script).toByteArray())
+                }
+                Overlays.toast(this, "Arquivo salvo")
+            }.onFailure { Overlays.toast(this, "Falha ao salvar") }
+        }
+    }
+
+    private fun confirmDelete() {
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Excluir “${script.name}”?")
+            .setPositiveButton("Excluir") { _, _ ->
+                repo.delete(script.id)
+                finish()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun execOptions() {
+        val ctx = this
+        val col = Ui.column(ctx).apply {
+            setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 8f), Ui.dp(ctx, 16f), Ui.dp(ctx, 4f))
+        }
+        val delayField = numericField("Intervalo (ms)", script.delayMs)
+        col.addView(Ui.tv(ctx, "Intervalo entre ciclos (ms)", 12f, Ui.MUTED))
+        col.addView(delayField, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        val repeatField = numericField("Repetições", script.repeat.toLong())
+        col.addView(Ui.tv(ctx, "Repetições (0 = infinito)", 12f, Ui.MUTED))
+        col.addView(repeatField, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        val jitterField = numericField("Variação de tempo (%)", script.jitterTimePct.toLong())
+        col.addView(Ui.tv(ctx, "Variação de tempo (%) · 0–40", 12f, Ui.MUTED))
+        col.addView(jitterField, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        val jitterPosField = numericField("Variação de posição (px)", script.jitterPosPx.toLong())
+        col.addView(Ui.tv(ctx, "Variação de posição (px) · 0–40", 12f, Ui.MUTED))
+        col.addView(jitterPosField, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 10f))
+        val targetBtn = Ui.btn(ctx, "App alvo: ${script.targetPackage.ifBlank { "nenhum" }}") {
+            AppPicker.show(this, script.targetPackage) { app ->
+                script.targetPackage = app?.packageName ?: ""
+                repo.save(script)
+                execOptions()
+            }
+        }
+        col.addView(targetBtn, Ui.matchWrap())
+
+        AlertDialog.Builder(ctx, Ui.dialogTheme())
+            .setTitle("Execução")
+            .setView(col)
+            .setPositiveButton("Salvar") { _, _ ->
+                script.delayMs = delayField.text.toString().toLongOrNull()?.coerceIn(0L, 120000L) ?: script.delayMs
+                script.repeat = repeatField.text.toString().toIntOrNull()?.coerceIn(0, 100000) ?: script.repeat
+                script.jitterTimePct = jitterField.text.toString().toIntOrNull()?.coerceIn(0, 40) ?: script.jitterTimePct
+                script.jitterPosPx = jitterPosField.text.toString().toIntOrNull()?.coerceIn(0, 40) ?: script.jitterPosPx
+                repo.save(script)
+                updateHeader()
             }
             .setNegativeButton("Cancelar", null)
             .show()

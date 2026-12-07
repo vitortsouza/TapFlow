@@ -1,0 +1,199 @@
+package br.com.tapflow.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings as AndroidSettings
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import br.com.tapflow.access.TapService
+import br.com.tapflow.data.Settings
+import br.com.tapflow.overlay.Overlays
+
+/** Ajustes: permissões, painel, pinos e tempo. */
+class SettingsActivity : Activity() {
+
+    private lateinit var settings: Settings
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        settings = Settings(this)
+        build()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        build()
+    }
+
+    private fun build() {
+        window.statusBarColor = Ui.BG
+        window.navigationBarColor = Ui.BG
+        val scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG) }
+        val root = Ui.column(this).apply {
+            setPadding(Ui.dp(this@SettingsActivity, 18f), Ui.dp(this@SettingsActivity, 24f),
+                Ui.dp(this@SettingsActivity, 18f), Ui.dp(this@SettingsActivity, 40f))
+        }
+        scroll.addView(root)
+        setContentView(scroll)
+
+        val header = Ui.row(this)
+        val back = Ui.tv(this, "‹", 28f, Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { finish() }
+        }
+        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@SettingsActivity, 36f), Ui.dp(this@SettingsActivity, 44f)))
+        header.addView(Ui.tv(this, "Ajustes", 24f, Ui.FG, true))
+        root.addView(header)
+        root.addView(Ui.spacer(this, 14f))
+
+        // permissões
+        val connected = TapService.isConnected
+        val permCard = Ui.card(this,
+            Ui.tv(this, "Permissões", 15f, Ui.FG, true),
+            Ui.spacer(this, 8f),
+            statusLine("Serviço de acessibilidade", connected),
+            statusLine("Sobrepor outros apps", Overlays.hasOverlayPermission(this)),
+            statusLine("Notificações", notificationsEnabled())
+        )
+        permCard.addView(Ui.spacer(this, 12f))
+        permCard.addView(Ui.btn(this, if (connected) "Abrir acessibilidade" else "Ativar acessibilidade", primary = !connected) {
+            startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        permCard.addView(Ui.spacer(this, 8f))
+        permCard.addView(Ui.btn(this, "Sobrepor outros apps") {
+            startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        })
+        permCard.addView(Ui.spacer(this, 8f))
+        permCard.addView(Ui.btn(this, "Bateria: sem restrições") {
+            runCatching { startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        })
+        root.addView(permCard, Ui.matchWrap())
+        root.addView(Ui.spacer(this, 12f))
+
+        // painel
+        val panelCard = Ui.card(this, Ui.tv(this, "Painel flutuante", 15f, Ui.FG, true))
+        panelCard.addView(Ui.spacer(this, 8f))
+        panelCard.addView(checkBox("Mostrar painel", settings.panelEnabled) { on ->
+            settings.panelEnabled = on
+            if (on) Overlays.showPanel() else Overlays.hidePanel()
+        })
+        panelCard.addView(Ui.spacer(this, 6f))
+        panelCard.addView(slider("Tamanho do painel", "${settings.panelScale}%", 80, 130, settings.panelScale - 80) { v ->
+            settings.panelScale = 80 + v
+            Overlays.hidePanel()
+            Overlays.showPanel()
+        })
+        panelCard.addView(slider("Recolher após", "${settings.autoCollapseMs / 1000} s", 2, 20,
+            ((settings.autoCollapseMs / 1000).toInt() - 2).coerceIn(0, 18)) { v ->
+            settings.autoCollapseMs = (v + 2) * 1000L
+        })
+        root.addView(panelCard, Ui.matchWrap())
+        root.addView(Ui.spacer(this, 12f))
+
+        // pinos
+        val pinCard = Ui.card(this, Ui.tv(this, "Cliques visíveis", 15f, Ui.FG, true))
+        pinCard.addView(Ui.spacer(this, 8f))
+        pinCard.addView(checkBox("Mostrar os cliques na tela", settings.showPoints) { on ->
+            settings.showPoints = on
+            if (!on) Overlays.setPointsVisible(false)
+        })
+        pinCard.addView(Ui.spacer(this, 6f))
+        pinCard.addView(slider("Opacidade dos pinos", "${settings.pointOpacity}%", 20, 100, settings.pointOpacity - 20) { v ->
+            settings.pointOpacity = 20 + v
+        })
+        root.addView(pinCard, Ui.matchWrap())
+        root.addView(Ui.spacer(this, 12f))
+
+        // execução
+        val execCard = Ui.card(this, Ui.tv(this, "Execução", 15f, Ui.FG, true))
+        execCard.addView(Ui.spacer(this, 8f))
+        execCard.addView(slider("Variação de tempo", "${settings.jitterTimePct}%", 0, 40, settings.jitterTimePct) { v ->
+            settings.jitterTimePct = v
+        })
+        execCard.addView(slider("Variação de posição", "${settings.jitterPosPx} px", 0, 40, settings.jitterPosPx) { v ->
+            settings.jitterPosPx = v
+        })
+        execCard.addView(slider("Velocidade", "${settings.speedPct}%", 50, 300, (settings.speedPct - 50).coerceIn(0, 250)) { v ->
+            settings.speedPct = v + 50
+        })
+        execCard.addView(Ui.spacer(this, 6f))
+        execCard.addView(checkBox("Modo silencioso (sem avisos)", settings.silentMode) { on ->
+            settings.silentMode = on
+        })
+        execCard.addView(checkBox("Mostrar notificação durante execução", settings.showNotification) { on ->
+            settings.showNotification = on
+        })
+        root.addView(execCard, Ui.matchWrap())
+        root.addView(Ui.spacer(this, 18f))
+
+        root.addView(Ui.tv(this, "TapFlow 1.0.0 · offline, sem anúncios, sem coleta de dados.", 12f, Ui.MUTED))
+    }
+
+    private fun statusLine(label: String, ok: Boolean): LinearLayout = Ui.row(this).apply {
+        addView(Ui.tv(this@SettingsActivity, label, 14f, Ui.FG))
+        addView(Ui.tv(this@SettingsActivity, if (ok) "  ✓ ativo" else "  — inativo", 13f,
+            if (ok) Ui.ACCENT else Ui.MUTED, true))
+    }
+
+    private fun notificationsEnabled(): Boolean {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) nm.areNotificationsEnabled() else true
+    }
+
+    private fun checkBox(label: String, checked: Boolean, onChange: (Boolean) -> Unit): CheckBox =
+        CheckBox(this).apply {
+            text = label
+            isChecked = checked
+            setTextColor(Ui.FG)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, Ui.dp(this@SettingsActivity, 4f), 0, Ui.dp(this@SettingsActivity, 4f))
+            setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
+        }
+
+    private fun slider(
+        label: String,
+        valueLabel: String,
+        min: Int,
+        max: Int,
+        progress: Int,
+        onChanged: (Int) -> Unit
+    ): LinearLayout {
+        val col = Ui.column(this)
+        val top = Ui.row(this)
+        top.addView(Ui.tv(this, label, 13f, Ui.FG), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val value = Ui.tv(this, valueLabel, 13f, Ui.ACCENT, true)
+        top.addView(value)
+        col.addView(top, Ui.matchWrap())
+        val bar = SeekBar(this).apply {
+            this.max = max - min
+            this.progress = progress.coerceIn(0, max - min)
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                    val actual = min + p
+                    value.text = when {
+                        label.startsWith("Variação de posição") -> "$actual px"
+                        label.startsWith("Recolher") -> "$actual s"
+                        else -> "$actual%"
+                    }
+                    onChanged(actual)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        col.addView(bar, Ui.matchWrap())
+        return col
+    }
+}
