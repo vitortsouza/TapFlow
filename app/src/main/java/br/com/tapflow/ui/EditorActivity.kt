@@ -1,0 +1,482 @@
+package br.com.tapflow.ui
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.Typeface
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import br.com.tapflow.access.TapService
+import br.com.tapflow.core.Script
+import br.com.tapflow.core.Step
+import br.com.tapflow.core.StepType
+import br.com.tapflow.data.ScriptRepo
+import br.com.tapflow.overlay.Overlays
+import br.com.tapflow.playback.Player
+
+/** Editor de passos: arrastar para reordenar, tocar para editar, pínos e teste. */
+class EditorActivity : Activity() {
+
+    companion object {
+        const val EXTRA_ID = "scriptId"
+    }
+
+    private lateinit var repo: ScriptRepo
+    private lateinit var script: Script
+    private lateinit var list: RecyclerView
+    private lateinit var titleView: TextView
+    private lateinit var subView: TextView
+    private val adapter = StepAdapter()
+    private lateinit var touchHelper: ItemTouchHelper
+    private var pinsOn = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        repo = ScriptRepo(this)
+        val id = intent.getStringExtra(EXTRA_ID)
+        val loaded = id?.let { repo.get(it) }
+        if (loaded == null) {
+            finish()
+            return
+        }
+        script = loaded
+        build()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val fresh = repo.get(script.id)
+        if (fresh != null) script = fresh
+        adapter.notifyDataSetChanged()
+        updateHeader()
+    }
+
+    private fun build() {
+        window.statusBarColor = Ui.BG
+        window.navigationBarColor = Ui.BG
+
+        val rootView = Ui.column(this).apply {
+            setBackgroundColor(Ui.BG)
+            setPadding(Ui.dp(this@EditorActivity, 14f), Ui.dp(this@EditorActivity, 22f),
+                Ui.dp(this@EditorActivity, 14f), Ui.dp(this@EditorActivity, 18f))
+        }
+        setContentView(rootView)
+
+        // cabeçalho
+        val header = Ui.row(this)
+        val back = Ui.tv(this, "‹", 28f, Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { finish() }
+        }
+        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 36f), Ui.dp(this@EditorActivity, 44f)))
+        val titleCol = Ui.column(this)
+        titleView = Ui.tv(this, script.name, 18f, Ui.FG, true)
+        subView = Ui.tv(this, script.summaryLine(), 12f, Ui.MUTED)
+        titleCol.addView(titleView)
+        titleCol.addView(subView)
+        titleCol.isClickable = true
+        titleCol.setOnClickListener { rename() }
+        header.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val play = Ui.tv(this, "▶", 16f, Ui.BG, true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.rounded(Ui.ACCENT, 20f, this@EditorActivity)
+            isClickable = true
+            setOnClickListener { test() }
+        }
+        header.addView(play, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 40f)))
+        header.addView(Ui.tv(this, "  ", 4f))
+        rootView.addView(header, Ui.matchWrap())
+        rootView.addView(Ui.spacer(this, 10f))
+
+        // lista de passos
+        list = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@EditorActivity)
+            adapter = this@EditorActivity.adapter
+            setBackgroundColor(0x00000000)
+            clipToPadding = false
+            setPadding(0, 0, 0, Ui.dp(this@EditorActivity, 8f))
+        }
+        touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
+        ) {
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val from = viewHolder.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (from < 0 || to < 0 || from >= script.steps.size || to >= script.steps.size) return false
+                val moved = script.steps.removeAt(from)
+                script.steps.add(to, moved)
+                adapter.notifyItemMoved(from, to)
+                return true
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
+                repo.save(script)
+                updateHeader()
+            }
+
+            override fun isLongPressDragEnabled(): Boolean = false
+        })
+        touchHelper.attachToRecyclerView(list)
+        rootView.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // ações
+        val actions = Ui.row(this)
+        actions.addView(Ui.btn(this, "＋ Passo") { addStep() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Ui.tv(this, " ", 4f))
+        actions.addView(Ui.btn(this, "● Gravar mais") { recordMore() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Ui.tv(this, " ", 4f))
+        actions.addView(Ui.btn(this, if (pinsOn) "👁 Pinos" else "👁 Pinos") { togglePins() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        rootView.addView(Ui.spacer(this, 10f))
+        rootView.addView(actions, Ui.matchWrap())
+        rootView.addView(Ui.spacer(this, 6f))
+        rootView.addView(Ui.tv(this, "Toque em um passo para editar · arraste pelo ≡ para reordenar", 11f, Ui.MUTED))
+
+        updateHeader()
+    }
+
+    private fun updateHeader() {
+        titleView.text = script.name
+        subView.text = script.summaryLine()
+        if (script.steps.isEmpty()) removeEmptyHint() else Unit
+    }
+
+    private fun removeEmptyHint() = Unit
+
+    private fun rename() {
+        val input = EditText(this).apply {
+            setText(script.name)
+            setTextColor(Ui.FG)
+            setPadding(Ui.dp(this@EditorActivity, 12f), Ui.dp(this@EditorActivity, 10f),
+                Ui.dp(this@EditorActivity, 12f), Ui.dp(this@EditorActivity, 10f))
+        }
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Nome do script")
+            .setView(input)
+            .setPositiveButton("Salvar") { _, _ ->
+                val n = input.text.toString().trim()
+                if (n.isNotEmpty()) {
+                    script.name = n
+                    repo.save(script)
+                    updateHeader()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun test() {
+        if (!TapService.isConnected) {
+            Overlays.toast(this, "Ative a acessibilidade primeiro")
+            return
+        }
+        if (script.steps.isEmpty()) {
+            Overlays.toast(this, "Adicione um passo primeiro")
+            return
+        }
+        pinsOn = false
+        Player.start(this, script)
+        moveTaskToBack(true)
+    }
+
+    private fun togglePins() {
+        pinsOn = !pinsOn
+        if (pinsOn) {
+            if (TapService.isConnected) Overlays.showPoints(script)
+            else Overlays.toast(this, "Pinos precisam da acessibilidade ativa")
+        } else {
+            Overlays.hidePoints()
+        }
+    }
+
+    private fun recordMore() {
+        if (!TapService.isConnected) {
+            Overlays.toast(this, "Ative a acessibilidade primeiro")
+            return
+        }
+        Overlays.startRecording { rec ->
+            runOnUiThread {
+                script.steps.addAll(rec.steps)
+                repo.save(script)
+                adapter.notifyDataSetChanged()
+                updateHeader()
+                Overlays.toast(this, "${rec.steps.size} passos adicionados")
+            }
+        }
+        Overlays.toast(this, "Abra o app e toque…")
+        moveTaskToBack(true)
+    }
+
+    private fun addStep() {
+        val items = arrayOf("Toque no centro", "Toque longo no centro", "Deslizar", "Espera")
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Novo passo")
+            .setItems(items) { _, which ->
+                val step = Step()
+                step.x = 0.5f
+                step.y = 0.5f
+                step.x2 = 0.5f
+                step.y2 = 0.3f
+                step.delayMs = 500
+                when (which) {
+                    0 -> step.type = StepType.TAP
+                    1 -> {
+                        step.type = StepType.LONG_PRESS
+                        step.holdMs = 800
+                    }
+                    2 -> step.type = StepType.SWIPE
+                    3 -> step.type = StepType.WAIT
+                }
+                script.steps.add(step)
+                repo.save(script)
+                adapter.notifyItemInserted(script.steps.size - 1)
+                updateHeader()
+                showStepDialog(script.steps.size - 1)
+            }
+            .show()
+    }
+
+    private fun numericField(label: String, value: Long): EditText {
+        val ctx = this
+        return EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(value.toString())
+            setTextColor(Ui.FG)
+            hint = label
+            setHintTextColor(Ui.MUTED)
+            setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 8f), Ui.dp(ctx, 10f), Ui.dp(ctx, 8f))
+        }
+    }
+
+    private fun chip(label: String, active: Boolean, onClick: () -> Unit): TextView =
+        Ui.tv(this, label, 12f, if (active) Ui.BG else Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.rounded(if (active) Ui.ACCENT else Ui.CARD2, 14f, this@EditorActivity)
+            setPadding(Ui.dp(this@EditorActivity, 10f), Ui.dp(this@EditorActivity, 7f),
+                Ui.dp(this@EditorActivity, 10f), Ui.dp(this@EditorActivity, 7f))
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+
+    private fun showStepDialog(index: Int) {
+        if (index !in script.steps.indices) return
+        val step = script.steps[index]
+        val ctx = this
+        val content = Ui.column(ctx).apply {
+            setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 6f), Ui.dp(ctx, 16f), Ui.dp(ctx, 4f))
+        }
+
+        // tipo
+        val typeRow = Ui.row(ctx)
+        val types = listOf(
+            StepType.TAP to "Toque",
+            StepType.LONG_PRESS to "Longo",
+            StepType.SWIPE to "Deslizar",
+            StepType.WAIT to "Espera"
+        )
+        types.forEach { (type, label) ->
+            typeRow.addView(chip(label, step.type == type) {
+                step.type = type
+                if (type == StepType.LONG_PRESS && step.holdMs < 400) step.holdMs = 800
+                if (type == StepType.SWIPE && step.durationMs < 80) step.durationMs = 240
+                repo.save(script)
+                adapter.notifyItemChanged(index)
+                showStepDialog(index)
+            })
+            typeRow.addView(Ui.tv(ctx, " ", 4f))
+        }
+        content.addView(typeRow, Ui.matchWrap())
+        content.addView(Ui.spacer(ctx, 12f))
+
+        // mapa
+        if (step.type != StepType.WAIT) {
+            val map = MiniMapView(ctx).apply {
+                startX = step.x
+                startY = step.y
+                endX = step.x2
+                endY = step.y2
+                hasEnd = step.type == StepType.SWIPE
+                onChange = {
+                    step.x = startX
+                    step.y = startY
+                    step.x2 = endX
+                    step.y2 = endY
+                }
+            }
+            content.addView(map, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Ui.dp(ctx, 240f)))
+            content.addView(Ui.spacer(ctx, 10f))
+        }
+
+        val delayField = numericField("Atraso antes (ms)", step.delayMs)
+        content.addView(Ui.tv(ctx, "Atraso antes (ms)", 12f, Ui.MUTED))
+        content.addView(delayField, Ui.matchWrap())
+
+        var durationField: EditText? = null
+        if (step.type == StepType.TAP || step.type == StepType.LONG_PRESS) {
+            content.addView(Ui.spacer(ctx, 8f))
+            content.addView(Ui.tv(ctx, "Duração do toque (ms)", 12f, Ui.MUTED))
+            durationField = numericField("Duração (ms)", step.holdMs)
+            content.addView(durationField, Ui.matchWrap())
+        } else if (step.type == StepType.SWIPE) {
+            content.addView(Ui.spacer(ctx, 8f))
+            content.addView(Ui.tv(ctx, "Duração do deslize (ms)", 12f, Ui.MUTED))
+            durationField = numericField("Duração (ms)", step.durationMs)
+            content.addView(durationField, Ui.matchWrap())
+        }
+
+        val dialog = AlertDialog.Builder(ctx, Ui.dialogTheme())
+            .setTitle("Passo ${index + 1} · ${step.summary()}")
+            .setView(content)
+            .setPositiveButton("Salvar", null)
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Mais", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                step.delayMs = delayField.text.toString().toLongOrNull()?.coerceIn(0L, 60000L) ?: step.delayMs
+                durationField?.let { f ->
+                    val v = f.text.toString().toLongOrNull()
+                    if (v != null) {
+                        if (step.type == StepType.SWIPE) step.durationMs = v.coerceIn(40L, 5000L)
+                        else step.holdMs = v.coerceIn(20L, 10000L)
+                    }
+                }
+                repo.save(script)
+                adapter.notifyItemChanged(index)
+                updateHeader()
+                dialog.dismiss()
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val items = arrayOf("Duplicar passo", "Inserir espera depois", "Excluir passo")
+                AlertDialog.Builder(ctx, Ui.dialogTheme()).setItems(items) { _, which ->
+                    when (which) {
+                        0 -> {
+                            script.steps.add(index + 1, step.copyDeep())
+                            repo.save(script)
+                            adapter.notifyItemInserted(index + 1)
+                        }
+                        1 -> {
+                            val w = Step(type = StepType.WAIT, delayMs = 1000)
+                            script.steps.add(index + 1, w)
+                            repo.save(script)
+                            adapter.notifyItemInserted(index + 1)
+                        }
+                        2 -> {
+                            script.steps.removeAt(index)
+                            repo.save(script)
+                            adapter.notifyItemRemoved(index)
+                        }
+                    }
+                    updateHeader()
+                    dialog.dismiss()
+                }.show()
+            }
+        }
+        dialog.show()
+    }
+
+    private inner class StepAdapter : RecyclerView.Adapter<StepAdapter.VH>() {
+
+        inner class VH(val row: LinearLayout, val badge: TextView, val title: TextView,
+                       val sub: TextView, val handle: TextView, val more: TextView) :
+            RecyclerView.ViewHolder(row)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val ctx = this@EditorActivity
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.rounded(Ui.CARD, 14f, ctx, 0x1AFFFFFF)
+                setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 10f), Ui.dp(ctx, 6f), Ui.dp(ctx, 10f))
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = Ui.dp(ctx, 8f) }
+            }
+            val badge = Ui.tv(ctx, "", 12f, Ui.BG, true).apply {
+                gravity = Gravity.CENTER
+                background = Ui.rounded(Ui.ACCENT, 14f, ctx)
+            }
+            row.addView(badge, LinearLayout.LayoutParams(Ui.dp(ctx, 28f), Ui.dp(ctx, 28f)).apply {
+                marginEnd = Ui.dp(ctx, 10f)
+            })
+            val col = Ui.column(ctx)
+            val title = Ui.tv(ctx, "", 14f, Ui.FG, true)
+            title.setTypeface(null, Typeface.BOLD)
+            val sub = Ui.tv(ctx, "", 12f, Ui.MUTED)
+            col.addView(title)
+            col.addView(sub)
+            row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val handle = Ui.tv(ctx, "≡", 20f, Ui.MUTED, true).apply { gravity = Gravity.CENTER }
+            row.addView(handle, LinearLayout.LayoutParams(Ui.dp(ctx, 34f), Ui.dp(ctx, 34f)))
+            val more = Ui.tv(ctx, "⋮", 18f, Ui.FG, true).apply { gravity = Gravity.CENTER }
+            row.addView(more, LinearLayout.LayoutParams(Ui.dp(ctx, 30f), Ui.dp(ctx, 34f)))
+            return VH(row, badge, title, sub, handle, more)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val step = script.steps[position]
+            holder.badge.text = "${position + 1}"
+            holder.title.text = buildString {
+                append(step.summary())
+                when (step.type) {
+                    StepType.SWIPE -> append(" · ${step.durationMs} ms")
+                    StepType.WAIT -> append(" · ${step.delayMs} ms")
+                    else -> append(" · segura ${step.holdMs} ms")
+                }
+            }
+            holder.sub.text = if (step.type == StepType.WAIT) {
+                "Espera antes do próximo passo"
+            } else {
+                "espera ${step.delayMs} ms · x ${(step.x * 100).toInt()}% y ${(step.y * 100).toInt()}%"
+            }
+            holder.row.setOnClickListener { showStepDialog(holder.bindingAdapterPosition) }
+            holder.more.setOnClickListener {
+                val i = holder.bindingAdapterPosition
+                if (i == RecyclerView.NO_POSITION) return@setOnClickListener
+                val items = arrayOf("Editar", "Duplicar", "Excluir")
+                AlertDialog.Builder(this@EditorActivity, Ui.dialogTheme()).setItems(items) { _, which ->
+                    when (which) {
+                        0 -> showStepDialog(i)
+                        1 -> {
+                            script.steps.add(i + 1, script.steps[i].copyDeep())
+                            repo.save(script)
+                            notifyItemInserted(i + 1)
+                            updateHeader()
+                        }
+                        2 -> {
+                            script.steps.removeAt(i)
+                            repo.save(script)
+                            notifyItemRemoved(i)
+                            updateHeader()
+                        }
+                    }
+                }.show()
+            }
+            holder.handle.setOnTouchListener { _, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    touchHelper.startDrag(holder)
+                }
+                false
+            }
+        }
+
+        override fun getItemCount(): Int = script.steps.size
+    }
+}

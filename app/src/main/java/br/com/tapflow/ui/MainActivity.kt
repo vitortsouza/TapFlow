@@ -176,7 +176,7 @@ class MainActivity : Activity() {
         }
         card.addView(more, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36f), Ui.dp(this@MainActivity, 40f)))
 
-        card.setOnClickListener { run(script) }
+        card.setOnClickListener { openEditor(script) }
         return card
     }
 
@@ -196,6 +196,20 @@ class MainActivity : Activity() {
         moveTaskToBack(true)
     }
 
+    private fun openEditor(script: Script) {
+        startActivity(Intent(this, EditorActivity::class.java).putExtra(EditorActivity.EXTRA_ID, script.id))
+    }
+
+    private fun share(script: Script) {
+        val text = repo.exportText(script)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            putExtra(Intent.EXTRA_SUBJECT, "TapFlow · ${script.name}")
+        }
+        runCatching { startActivity(Intent.createChooser(intent, "Compartilhar script")) }
+    }
+
     private fun run(script: Script) {
         if (!TapService.isConnected) {
             Overlays.toast(this, "Ative a acessibilidade primeiro")
@@ -208,26 +222,21 @@ class MainActivity : Activity() {
 
     private fun showMenu(script: Script) {
         val items = arrayOf(
-            "▶ Rodar", "Renomear", "Duplicar", "Criar toque de teste no fim", "Excluir"
+            "▶ Rodar", "Editar passos", "Renomear", "Duplicar", "Compartilhar", "Excluir"
         )
         AlertDialog.Builder(this, Ui.dialogTheme())
             .setTitle(script.name)
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> run(script)
-                    1 -> rename(script)
-                    2 -> {
+                    1 -> openEditor(script)
+                    2 -> rename(script)
+                    3 -> {
                         repo.duplicate(script)
                         build()
                     }
-                    3 -> {
-                        val s = Step()
-                        s.x = 0.5f; s.y = 0.5f; s.delayMs = 1000
-                        script.steps.add(s)
-                        repo.save(script)
-                        build()
-                    }
-                    4 -> confirmDelete(script)
+                    4 -> share(script)
+                    5 -> confirmDelete(script)
                 }
             }
             .show()
