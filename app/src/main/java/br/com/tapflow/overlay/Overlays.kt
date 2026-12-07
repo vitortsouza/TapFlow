@@ -109,7 +109,10 @@ object Overlays {
             record?.finish()
             record = null
             if (panelShown) hidePanel()
-            record = RecordOverlay(svc, onSaved)
+            record = RecordOverlay(svc) { script ->
+                if (Settings(svc).panelEnabled) showPanel()
+                onSaved(script)
+            }
             record?.show()
         }
     }

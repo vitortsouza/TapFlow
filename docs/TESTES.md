@@ -1,0 +1,127 @@
+# TapFlow 1.0.0 — lista de testes no aparelho
+
+Aparelho: Samsung SM-S916B (Android 17). App instalado como **TapFlow** (`br.com.tapflow`).
+Marque cada item; os que falharem viram bug com o número do item.
+
+## 0. Preparação (uma vez)
+
+1. Abrir o app → tocar **Ativar acessibilidade** → em Configurações → Acessibilidade → **Apps instalados** → **TapFlow** → ligar. Voltar ao app.
+2. Se aparecer **Permitir sobrepor outros apps**, permitir (só é necessário se o painel não aparecer).
+3. Aceitar a permissão de **notificações**.
+4. Em Ajustes (⚙) → **Bateria: sem restrições** → escolher "Sem restrições" para o TapFlow.
+
+## 1. Permissões e estado
+
+1. Com a acessibilidade ligada, a tela inicial **não** mostra o cartão "Falta ativar a acessibilidade".
+2. Em Ajustes, "Serviço de acessibilidade" e "Sobrepor outros apps" aparecem com **✓ ativo**.
+3. Desligar a acessibilidade nas configurações e voltar ao app → o cartão de aviso reaparece; tocar em **▶** de um script mostra o aviso "Ative a acessibilidade primeiro" (não trava).
+
+## 2. Painel flutuante
+
+4. Ao ativar a acessibilidade, a **pílula** aparece sobre a tela (fora do app também).
+5. Arrastar a pílula para outra posição → ela acompanha o dedo e **lembra a posição** depois de fechar/abrir o app.
+6. Parar de mexer por ~5 s → a pílula **colapsa em bolha**; tocar na bolha **expande** de novo.
+7. Segurar a pílula (long press) → abre o menu (Abrir TapFlow / Esconder painel / Mostrar-ocultar cliques / Velocidade / Fechar).
+8. "Esconder painel" faz a pílula sumir; em Ajustes → "Mostrar painel" ela volta.
+9. Em Ajustes, mudar **Tamanho do painel** e **Recolher após** → o painel reabre com o novo tamanho.
+
+## 3. Gravação (núcleo)
+
+10. **● Gravar novo** → o app vai para segundo plano e aparece a barra vermelha no topo com **3-2-1**.
+11. Após a contagem, abrir qualquer app (ex.: Calculadora ou Configurações) e tocar em 3 lugares diferentes, com ~1 s entre eles.
+12. Durante a gravação, os toques **funcionam no app de baixo** (a calculadora realmente registra os dígitos) e o contador na barra sobe (1, 2, 3).
+13. Tocar em **Parar** → volta uma mensagem "3 passos salvos" e o script aparece na lista com nome "Gravação dd/MM hh:mm".
+14. O resumo do item mostra a quantidade de passos e a duração estimada coerente com o que você fez (ex.: ~3 s).
+15. Repetir a gravação fazendo um **swipe** (arrastar o dedo) → o passo é salvo como "Deslizar" e reproduz o mesmo movimento.
+16. Repetir a gravação segurando o dedo por ~1 s → o passo é salvo como "Toque longo".
+
+## 4. Reprodução
+
+17. Tocar **▶** no script gravado → o app vai para segundo plano e os toques são repetidos nos mesmos lugares, com o mesmo ritmo.
+18. O **loop** acontece: ao terminar, recomeça depois do intervalo (padrão 1 s) — pare com ⏹ no painel.
+19. **⏹** no painel para a execução imediatamente e a notificação some.
+20. **⏸** pausa (os pinos param de avançar) e **▶** retoma do mesmo passo.
+21. Tocar na tela do aparelho durante a execução cancela o gesto em curso (comportamento esperado do Android) e a execução segue para o próximo passo.
+
+## 5. Mostrar/ocultar cliques (pinos)
+
+22. Ao iniciar a execução, os **pinos numerados** aparecem nos pontos do script, sobre o app de baixo.
+23. O pino do passo atual fica **maior** que os outros.
+24. O botão **olho** no painel alterna mostrar/ocultar os pinos na hora, sem parar a execução.
+25. Em Ajustes, mudar **Opacidade dos pinos** para 30% → os pinos ficam visivelmente mais transparentes.
+26. Desligar "Mostrar os cliques na tela" → os pinos não aparecem mais ao rodar.
+
+## 6. Edição
+
+27. Tocar no item do script (não no ▶) → abre o **editor** com a lista de passos numerados.
+28. Tocar em um passo → abre o diálogo com: tipo (Toque/Longo/Deslizar/Espera), mini-mapa, atraso antes e duração.
+29. Mudar o **atraso antes** de um passo de 300 para 2000 ms → salvar → o resumo do cabeçalho mostra duração maior e a execução respeita a nova espera.
+30. No mini-mapa, **arrastar o pino** → salvar → rodar → o toque acontece na nova posição.
+31. Arrastar pelo **≡** → reordenar dois passos → soltar → rodar → a ordem executada é a nova.
+32. **⋮** de um passo → Duplicar → o passo aparece duas vezes; Excluir → some.
+33. **⋮** do passo → **Repetir com deslocamento** (3 cópias, X=10%) → surgem 3 cópias deslocadas para a direita; rodar e conferir que os toques andam em linha.
+34. **＋ Passo** → "Toque no centro" → o passo entra no fim e o diálogo abre para ajuste.
+35. **＋ Passo** → "Deslizar 2 dedos" → rodar em um app que aceite pinça (ex.: Fotos) e verificar se o gesto de dois dedos é aceito (pode falhar em alguns apps — anotar qual).
+36. **● Gravar mais** dentro do editor → gravar 2 toques → eles são **adicionados ao fim** do script existente.
+37. Tocar no nome do script no cabeçalho → renomear → o novo nome aparece no editor e na lista.
+
+## 7. Configuração de execução
+
+38. **⋮ → Configurar execução** → mudar **Intervalo entre ciclos** para 3000 ms → no loop, a pausa entre ciclos fica de 3 s.
+39. Mudar **Repetições** para 2 → ao rodar, executa 2 ciclos e para sozinho (mensagem "Fim: …").
+40. Mudar **Repetições** para 0 → roda infinito até ⏹.
+41. **App alvo** → escolher um app instalado → ao rodar o script, esse app é aberto automaticamente antes dos toques.
+42. Variação de tempo 20% e posição 10 px → os toques ficam levemente diferentes a cada ciclo (visível nos pinos/timing).
+43. Ajustes → **Velocidade 150%** → a execução fica visivelmente mais rápida.
+
+## 8. Ajustes e notificação
+
+44. Ajustes → **Modo silencioso** ligado → as mensagens flutuantes (toasts) do app não aparecem mais.
+45. Desligar **Mostrar notificação durante execução** → rodar um script → não aparece notificação.
+46. Com notificação ligada, durante a execução os botões **Pausar / Cliques / Parar** na notificação funcionam.
+47. Ajustes → **Bateria: sem restrições** abre a tela de otimização do sistema.
+
+## 9. Scripts: atalhos, importar/exportar
+
+48. Na tela inicial, **⤓** (importar) aceita um arquivo `.json` exportado antes e cria o script na lista.
+49. **⋮ → Compartilhar** abre o seletor do Android com o JSON do script no texto.
+50. Editor → **⋮ → Exportar arquivo** salva um `.json` no local escolhido; importar esse arquivo na tela inicial recria o script.
+51. Editor → **⋮ → Duplicar** cria uma cópia "(cópia)" na lista.
+52. Editor → **⋮ → Excluir** remove o script (com confirmação) e volta para a lista.
+53. Na tela inicial, **⋮ → Excluir** também remove com confirmação.
+54. Segurar o ícone do TapFlow na tela inicial → aparecem os atalhos **Gravar** e até 4 scripts → tocar em um script executa direto, sem abrir o app.
+
+## 10. Gatilho (P2)
+
+55. Editor → **⋮ → Configurar execução → Gatilho → Texto de botão** → digitar um texto que existe em um app (ex.: "OK") → salvar. O cabeçalho mostra "· gatilho texto".
+56. Abrir o app que tem esse botão → quando o texto aparece, o script roda sozinho (aparece o aviso "Gatilho …").
+57. Gatilho com **"Rodar uma vez só"** marcado → roda apenas na primeira vez; depois não dispara mais até editar o gatilho.
+58. Gatilho por **ID de view** (`com.app:id/botao`) → dispara quando a view com esse ID aparece.
+59. Gatilho por **Texto de notificação** → dispara quando chega uma notificação contendo a palavra.
+60. **Restringir a um app** (pacote preenchido) → o gatilho ignora outros apps.
+
+## 11. Agendamento (P2)
+
+61. Editor → **⋮ → Configurar execução → Agendar diariamente** → escolher um horário 2–3 minutos à frente → salvar. O cabeçalho mostra "· HH:MM".
+62. Deixar o aparelho com a tela bloqueada/parado nesse horário → o script executa (com a acessibilidade ativa) e reagenda para o dia seguinte.
+63. **Desativar** o agendamento → nada executa no horário.
+64. Reiniciar o aparelho → o agendamento continua ativo (reagendado pelo boot).
+
+## 12. Robustez
+
+65. Com o app fechado (removido dos recentes) mas acessibilidade ligada, a pílula continua aparecendo e o ▶ funciona.
+66. Rodar um script de 20+ passos → o painel e os pinos não travam a tela (sem queda de FPS perceptível).
+67. Girar a tela no meio de uma execução → a execução continua (os pinos podem ficar na posição antiga — anotar).
+68. Abrir um app com proteção de tela (banco) com os pinos ligados → anotar se a sobreposição aparece ou não.
+69. Rodar por 10 minutos em loop → o aparelho não aquece de forma anormal e o app não é morto pelo sistema.
+70. Verificar em Ajustes do Android → Bateria → uso: o TapFlow não deve aparecer como grande consumidor quando parado.
+
+---
+
+## Como reportar um problema
+
+Informe: número do teste, o que esperava, o que aconteceu, o script usado (nome) e, se possível, o log:
+
+```bash
+adb logcat -d | grep -i tapflow > tapflow-log.txt
+```

@@ -6,6 +6,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import br.com.tapflow.data.Settings
 import br.com.tapflow.playback.Player
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +93,7 @@ class PanelOverlay(private val ctx: Context) {
     }
 
     fun hide() {
+        hideMenu()
         view?.dispose()
         root?.let { runCatching { wm.removeViewImmediate(it) } }
         root = null
@@ -161,29 +163,76 @@ class PanelOverlay(private val ctx: Context) {
         view?.postDelayed({ render() }, 60)
     }
 
+    private var menu: FrameLayout? = null
+
+    private fun hideMenu() {
+        menu?.let { runCatching { wm.removeViewImmediate(it) } }
+        menu = null
+    }
+
+    /**
+     * Menu desenhado como janela de overlay (não usa AlertDialog):
+     * um diálogo com contexto de serviço pode estourar BadTokenException em Android 8+.
+     */
     private fun showMenu() {
-        val items = arrayOf(
-            "Abrir TapFlow", "Esconder painel", "Mostrar/ocultar cliques",
-            "Velocidade: ${settings.speedPct}%", "Fechar"
-        )
-        android.app.AlertDialog.Builder(ctx, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("TapFlow")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> Overlays.openApp()
-                    1 -> {
-                        settings.panelEnabled = false
-                        Overlays.hidePanel()
-                    }
-                    2 -> Player.togglePoints()
-                    3 -> cycleSpeed()
-                    4 -> {
-                        settings.panelEnabled = false
-                        Overlays.hidePanel()
-                    }
-                }
+        hideMenu()
+        val p = lp ?: return
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = br.com.tapflow.ui.Ui.rounded(0xF01B1B22.toInt(), 14f, ctx, 0x33FFFFFF)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("Abrir TapFlow" to { hideMenu(); Overlays.openApp() })
+        items.add("Esconder painel" to {
+            settings.panelEnabled = false
+            hideMenu()
+            hide()
+        })
+        items.add(
+            (if (Player.state.value.pointsVisible) "Ocultar cliques" else "Mostrar cliques") to {
+                hideMenu()
+                Player.togglePoints()
             }
-            .show()
+        )
+        items.add("Velocidade ${settings.speedPct}%" to { cycleSpeed(); hideMenu(); showMenu() })
+        items.add("Fechar menu" to { hideMenu() })
+
+        items.forEach { (label, action) ->
+            val tv = br.com.tapflow.ui.Ui.tv(ctx, label, 14f, br.com.tapflow.ui.Ui.FG, true).apply {
+                setPadding(dp(14), dp(11), dp(18), dp(11))
+                isClickable = true
+                setOnClickListener { action() }
+            }
+            col.addView(tv, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
+        val container = FrameLayout(ctx).apply {
+            addView(col, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            setOnTouchListener { _, e ->
+                if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) {
+                    hideMenu(); true
+                } else false
+            }
+        }
+        val mp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            Overlays.overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = p.x.coerceAtMost((screenW() - dp(190)).coerceAtLeast(0))
+            y = (p.y + dp(52)).coerceAtMost((screenH() - dp(240)).coerceAtLeast(0))
+        }
+        if (runCatching { wm.addView(container, mp) }.isSuccess) menu = container
     }
 
     private fun cycleSpeed() {
