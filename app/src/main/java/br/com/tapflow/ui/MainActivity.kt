@@ -1,13 +1,14 @@
 package br.com.tapflow.ui
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings as AndroidSettings
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import br.com.tapflow.access.TapService
@@ -18,17 +19,15 @@ import br.com.tapflow.data.Settings
 import br.com.tapflow.overlay.Overlays
 import br.com.tapflow.playback.Player
 
-/** Tela inicial (M1): permissões, teste de toque e acesso ao painel. */
+/** Tela inicial: gravar, listar scripts e rodar. */
 class MainActivity : Activity() {
 
     private lateinit var root: LinearLayout
+    private val repo by lazy { ScriptRepo(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Ui.BG
-        window.navigationBarColor = Ui.BG
-        build()
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 10)
         }
     }
@@ -39,115 +38,233 @@ class MainActivity : Activity() {
     }
 
     private fun build() {
-        val scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG) }
+        window.statusBarColor = Ui.BG
+        window.navigationBarColor = Ui.BG
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Ui.BG)
+            clipToPadding = false
+        }
         root = Ui.column(this).apply {
             setPadding(Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 26f),
-                Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 40f))
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 44f))
         }
-        scroll.addView(root)
+        scroll.addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(scroll)
 
-        // Cabeçalho
         root.addView(Ui.tv(this, "TapFlow", 30f, Ui.FG, true))
-        root.addView(Ui.tv(this, "Grave, edite e repita toques — sem root, offline.", 13f, Ui.MUTED))
-        root.addView(Ui.spacer(this, 18f))
+        root.addView(Ui.tv(this, "Grave seus toques uma vez. Repita quando quiser.", 13f, Ui.MUTED))
+        root.addView(Ui.spacer(this, 16f))
 
-        // Status de permissões
-        root.addView(permissionCard())
-        root.addView(Ui.spacer(this, 12f))
+        if (!TapService.isConnected) root.addView(permissionCard())
+        if (!TapService.isConnected) root.addView(Ui.spacer(this, 12f))
 
-        // Teste
-        root.addView(testCard())
-        root.addView(Ui.spacer(this, 12f))
+        root.addView(recordButton())
+        root.addView(Ui.spacer(this, 10f))
 
-        root.addView(Ui.tv(this, "Versão 1.0.0 · M1 (base)", 12f, Ui.MUTED))
+        if (Player.state.value.running) {
+            root.addView(runningCard())
+            root.addView(Ui.spacer(this, 12f))
+        }
+
+        val scripts = repo.list()
+        root.addView(Ui.row(this).apply {
+            addView(Ui.tv(this@MainActivity, "Scripts", 18f, Ui.FG, true))
+            addView(Ui.tv(this@MainActivity, "  ${scripts.size}", 14f, Ui.MUTED))
+        })
+        root.addView(Ui.spacer(this, 8f))
+
+        if (scripts.isEmpty()) {
+            root.addView(Ui.card(this,
+                Ui.tv(this, "Nenhum script ainda", 15f, Ui.FG, true),
+                Ui.spacer(this, 4f),
+                Ui.tv(this, "Toque em “Gravar novo”, abra o app que quer automatizar e faça seus toques. Depois pare e o script aparece aqui.", 13f, Ui.MUTED)
+            ))
+        } else {
+            scripts.forEach { script ->
+                root.addView(scriptCard(script))
+                root.addView(Ui.spacer(this, 8f))
+            }
+        }
+
+        root.addView(Ui.spacer(this, 20f))
+        root.addView(Ui.tv(this, "Versão 1.0.0 · M2 (gravação)", 12f, Ui.MUTED))
     }
 
     private fun permissionCard(): LinearLayout {
-        val connected = TapService.isConnected
-        val overlayOk = Overlays.hasOverlayPermission(this)
         val card = Ui.card(
             this,
-            Ui.tv(this, "Permissões", 15f, Ui.FG, true),
-            Ui.spacer(this, 8f),
-            statusLine("Acessibilidade", connected),
-            statusLine("Sobrepor outros apps", overlayOk)
+            Ui.tv(this, "Falta ativar a acessibilidade", 15f, Ui.FG, true),
+            Ui.spacer(this, 4f),
+            Ui.tv(this, "É o que permite ao TapFlow tocar na tela por você. Nenhum dado sai do aparelho.", 13f, Ui.MUTED)
         )
         card.addView(Ui.spacer(this, 12f))
-        card.addView(
-            Ui.btn(this, if (connected) "Acessibilidade ativa" else "Ativar acessibilidade", primary = !connected) {
-                if (connected) openAccessibility() else openAccessibility()
-            }
-        )
-        if (!overlayOk) {
+        card.addView(Ui.btn(this, "Ativar acessibilidade", primary = true) {
+            startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        if (!Overlays.hasOverlayPermission(this)) {
             card.addView(Ui.spacer(this, 8f))
-            card.addView(Ui.btn(this, "Permitir sobrepor") {
-                startActivity(
-                    Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                )
+            card.addView(Ui.btn(this, "Permitir sobrepor outros apps") {
+                startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             })
         }
         return card
     }
 
-    private fun statusLine(label: String, ok: Boolean): LinearLayout {
-        val row = Ui.row(this)
-        row.addView(Ui.tv(this, label, 14f, Ui.FG))
-        row.addView(Ui.tv(this, if (ok) "  ✓" else "  —", 14f, if (ok) Ui.ACCENT else Ui.MUTED, true))
-        return row
+    private fun recordButton(): LinearLayout {
+        val btn = Ui.tv(this, "●  Gravar novo", 17f, Ui.BG, true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.rounded(Ui.ACCENT, 16f, this@MainActivity)
+            setPadding(0, Ui.dp(this@MainActivity, 18f), 0, Ui.dp(this@MainActivity, 18f))
+            isClickable = true
+            setOnClickListener { startRecording() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(btn, Ui.matchWrap())
+        }
     }
 
-    private fun testCard(): LinearLayout {
-        val card = Ui.card(
-            this,
-            Ui.tv(this, "Teste rápido", 15f, Ui.FG, true),
-            Ui.spacer(this, 6f),
-            Ui.tv(this, "Cria um script com 1 toque no centro da tela depois de 3 s.", 13f, Ui.MUTED)
+    private fun runningCard(): LinearLayout {
+        val st = Player.state.value
+        val card = Ui.card(this,
+            Ui.tv(this, "Executando: ${st.scriptName}", 15f, Ui.ACCENT, true),
+            Ui.spacer(this, 4f),
+            Ui.tv(this, "Passo ${st.index + 1} de ${st.total}", 13f, Ui.MUTED)
         )
-        card.addView(Ui.spacer(this, 12f))
-        val row = Ui.row(this, Gravity.START)
-        row.addView(Ui.btn(this, "▶ Testar toque", primary = true) {
-            testTap()
+        card.addView(Ui.spacer(this, 10f))
+        val row = Ui.row(this)
+        row.addView(Ui.btn(this, if (st.paused) "▶ Continuar" else "⏸ Pausar", primary = true) {
+            if (Player.state.value.paused) Player.resume() else Player.pause()
+            build()
         })
-        row.addView(Ui.spacer(this, 0f))
+        row.addView(Ui.btn(this, "⏹ Parar", danger = true) {
+            Player.stop()
+            build()
+        })
         card.addView(row)
-        card.addView(Ui.spacer(this, 8f))
-        card.addView(Ui.btn(this, if (Overlays.panelShown) "Esconder painel" else "Mostrar painel") {
-            val svc = TapService.instance
-            if (svc == null) {
-                Overlays.toast(this, "Ative a acessibilidade primeiro")
-            } else {
-                Settings(this).panelEnabled = !Overlays.panelShown
-                Overlays.togglePanel()
-                build()
-            }
-        })
         return card
     }
 
-    private fun testTap() {
-        if (!TapService.isConnected) {
-            Overlays.toast(this, "Ative a acessibilidade primeiro")
-            openAccessibility()
-            return
+    private fun scriptCard(script: Script): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rounded(Ui.CARD, 16f, this@MainActivity, 0x1AFFFFFF)
+            setPadding(Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 12f),
+                Ui.dp(this@MainActivity, 10f), Ui.dp(this@MainActivity, 12f))
         }
-        val script = Script(
-            name = "Teste de toque",
-            delayMs = 500,
-            repeat = 1
-        )
-        script.steps.add(Step(delayMs = 3000))
-        val tap = Step(delayMs = 0)
-        tap.x = 0.5f
-        tap.y = 0.5f
-        script.steps.add(tap)
-        ScriptRepo(this).save(script)
-        Player.start(this, script)
-        Overlays.toast(this, "Vai tocar no centro em 3 s…")
+        val col = Ui.column(this)
+        col.addView(Ui.tv(this, script.name, 15f, Ui.FG, true))
+        col.addView(Ui.spacer(this, 3f))
+        col.addView(Ui.tv(this, script.summaryLine(), 12f, Ui.MUTED))
+        card.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val play = Ui.tv(this, "▶", 18f, Ui.BG, true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.rounded(Ui.ACCENT, 20f, this@MainActivity)
+            isClickable = true
+            setOnClickListener { run(script) }
+        }
+        card.addView(play, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 40f), Ui.dp(this@MainActivity, 40f)).apply {
+            marginEnd = Ui.dp(this@MainActivity, 8f)
+        })
+
+        val more = Ui.tv(this, "⋮", 20f, Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { showMenu(script) }
+        }
+        card.addView(more, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36f), Ui.dp(this@MainActivity, 40f)))
+
+        card.setOnClickListener { run(script) }
+        return card
     }
 
-    private fun openAccessibility() {
-        startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
+    private fun startRecording() {
+        if (!TapService.isConnected) {
+            Overlays.toast(this, "Ative a acessibilidade primeiro")
+            build()
+            return
+        }
+        Overlays.startRecording { script ->
+            runOnUiThread {
+                build()
+                Overlays.toast(this, "Salvo: ${script.name}")
+            }
+        }
+        Overlays.toast(this, "Abra o app que quer automatizar…")
+        moveTaskToBack(true)
+    }
+
+    private fun run(script: Script) {
+        if (!TapService.isConnected) {
+            Overlays.toast(this, "Ative a acessibilidade primeiro")
+            build()
+            return
+        }
+        Player.start(this, script)
+        moveTaskToBack(true)
+    }
+
+    private fun showMenu(script: Script) {
+        val items = arrayOf(
+            "▶ Rodar", "Renomear", "Duplicar", "Criar toque de teste no fim", "Excluir"
+        )
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle(script.name)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> run(script)
+                    1 -> rename(script)
+                    2 -> {
+                        repo.duplicate(script)
+                        build()
+                    }
+                    3 -> {
+                        val s = Step()
+                        s.x = 0.5f; s.y = 0.5f; s.delayMs = 1000
+                        script.steps.add(s)
+                        repo.save(script)
+                        build()
+                    }
+                    4 -> confirmDelete(script)
+                }
+            }
+            .show()
+    }
+
+    private fun rename(script: Script) {
+        val input = EditText(this).apply {
+            setText(script.name)
+            setTextColor(Ui.FG)
+            setHint("Nome do script")
+            setPadding(Ui.dp(this@MainActivity, 12f), Ui.dp(this@MainActivity, 10f),
+                Ui.dp(this@MainActivity, 12f), Ui.dp(this@MainActivity, 10f))
+        }
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Renomear")
+            .setView(input)
+            .setPositiveButton("Salvar") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    script.name = name
+                    repo.save(script)
+                    build()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun confirmDelete(script: Script) {
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Excluir “${script.name}”?")
+            .setPositiveButton("Excluir") { _, _ ->
+                repo.delete(script.id)
+                if (Settings(this).showPoints) Overlays.hidePoints()
+                build()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 }

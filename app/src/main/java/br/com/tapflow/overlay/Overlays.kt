@@ -24,6 +24,7 @@ object Overlays {
     private var service: TapService? = null
     private var panel: PanelOverlay? = null
     private var points: PointOverlay? = null
+    private var record: RecordOverlay? = null
     private val main = Handler(Looper.getMainLooper())
 
     val isAttached: Boolean get() = service != null
@@ -39,6 +40,8 @@ object Overlays {
         panel = null
         points?.hide()
         points = null
+        record?.finish()
+        record = null
         service = null
     }
 
@@ -100,6 +103,28 @@ object Overlays {
     fun setPointsVisible(visible: Boolean) {
         main.post { points?.setVisible(visible) }
     }
+
+    // ----- gravação -----
+
+    fun startRecording(onSaved: (br.com.tapflow.core.Script) -> Unit) {
+        val svc = service ?: return
+        main.post {
+            record?.finish()
+            record = null
+            if (panelShown) hidePanel()
+            record = RecordOverlay(svc, onSaved)
+            record?.show()
+        }
+    }
+
+    fun stopRecording() {
+        main.post {
+            record?.finish()
+            record = null
+        }
+    }
+
+    val isRecording: Boolean get() = record != null
 
     // ----- utilidades -----
 
