@@ -123,7 +123,8 @@ data class Script(
     var name: String = "Novo script",
     var targetPackage: String = "",
     var delayMs: Long = 1000L,
-    var repeat: Int = 0,
+    /** Quantas vezes o ciclo roda. 1 = uma vez (padrão), 0 = sem limite. */
+    var repeat: Int = 1,
     var jitterTimePct: Int = 0,
     var jitterPosPx: Int = 0,
     var recW: Int = 1080,
@@ -144,11 +145,16 @@ data class Script(
         val secs = estimatedMs() / 1000.0
         val n = steps.size
         val passo = if (n == 1) "1 passo" else "$n passos"
-        return "$passo · ${"%.1f".format(secs)} s por ciclo"
+        val rep = when {
+            repeat <= 0 -> "sem limite"
+            repeat == 1 -> "1 vez"
+            else -> "$repeat vezes"
+        }
+        return "$passo · ${"%.1f".format(secs)} s por ciclo · $rep"
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
-        put("version", 1)
+        put("version", 2)
         put("id", id)
         put("name", name)
         put("targetPackage", targetPackage)
@@ -174,7 +180,9 @@ data class Script(
             s.name = o.optString("name", "Script")
             s.targetPackage = o.optString("targetPackage", "")
             s.delayMs = o.optLong("delayMs", 1000L)
-            s.repeat = o.optInt("repeat", 0)
+            s.repeat = o.optInt("repeat", 1)
+            // scripts antigos (version 1) tinham 0 como padrão = laço infinito; passa a 1 vez
+            if (o.optInt("version", 1) < 2 && s.repeat == 0) s.repeat = 1
             s.jitterTimePct = o.optInt("jitterTimePct", 0)
             s.jitterPosPx = o.optInt("jitterPosPx", 0)
             s.recW = o.optInt("recW", 1080)

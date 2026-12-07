@@ -9,6 +9,7 @@ import br.com.tapflow.core.Step
 import br.com.tapflow.core.StepType
 import br.com.tapflow.data.ScriptRepo
 import br.com.tapflow.data.Settings
+import br.com.tapflow.data.TapLog
 import br.com.tapflow.overlay.Overlays
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,14 @@ object Player {
 
     fun isRunning(): Boolean = _state.value.running
 
+    /** Script em execução ou o último usado — o painel usa para ajustar repetições. */
+    fun activeScript(): Script? {
+        current?.let { return it }
+        val ctx = appCtx ?: return null
+        val repo = ScriptRepo(ctx)
+        return repo.lastPlayedId()?.let { repo.get(it) } ?: repo.list().firstOrNull()
+    }
+
     /** Chamado pelo painel: alterna play/pause, usando o último script executado. */
     fun toggleFromPanel(ctx: Context) {
         appCtx = ctx.applicationContext
@@ -107,6 +116,7 @@ object Player {
             cycles = 0, scriptId = script.id, scriptName = script.name, pointsVisible = startPoints
         )
 
+        TapLog.i("Player", "play \"${script.name}\" passos=${script.steps.size} repeat=${script.repeat}")
         if (settings.showNotification) Overlays.showNotification(ctx, script.name)
         Overlays.showPoints(script)
 
@@ -142,6 +152,7 @@ object Player {
                 Overlays.hidePoints()
                 Overlays.hideNotification(ctx)
                 Overlays.refreshPanel()
+                TapLog.i("Player", "fim \"$finishedScript\" ciclos=${_state.value.cycles}")
                 Overlays.toast(appCtx ?: ctx, "Fim: $finishedScript")
                 job = null
             }

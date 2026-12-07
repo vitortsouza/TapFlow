@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.os.Build
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import br.com.tapflow.data.TapLog
 import br.com.tapflow.overlay.Overlays
 import br.com.tapflow.playback.Player
 
@@ -23,6 +24,7 @@ class TapService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        TapLog.init(this)
         readScreenSize()
         Player.attach(this)
         Overlays.attach(this)

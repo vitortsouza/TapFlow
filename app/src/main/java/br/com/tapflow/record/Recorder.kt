@@ -66,6 +66,11 @@ class Recorder(private val screenW: Int, private val screenH: Int) {
         lastEnd = upAt
     }
 
+    /** Fim de uma pausa de gravação: o próximo passo não herda o tempo parado. */
+    fun markBreak() {
+        lastEnd = SystemClock.uptimeMillis()
+    }
+
     fun addWait(ms: Long) {
         val step = Step(type = StepType.WAIT, delayMs = ms.coerceIn(50L, 30000L))
         if (!started) started = true

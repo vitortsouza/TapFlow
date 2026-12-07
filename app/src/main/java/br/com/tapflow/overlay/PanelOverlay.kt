@@ -7,6 +7,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import br.com.tapflow.data.ScriptRepo
 import br.com.tapflow.data.Settings
 import br.com.tapflow.playback.Player
 import kotlinx.coroutines.CoroutineScope
@@ -109,7 +110,7 @@ class PanelOverlay(private val ctx: Context) {
     private fun applySize(pill: PanelView) {
         val p = lp ?: return
         val scale = settings.panelScale / 100f
-        val side = dp(((if (pill.collapsed) 44f else 180f) * scale).toInt())
+        val side = dp(((if (pill.collapsed) 44f else 252f) * scale).toInt())
         val height = dp((44f * scale).toInt())
         p.width = side
         p.height = height
@@ -147,8 +148,17 @@ class PanelOverlay(private val ctx: Context) {
                     applySize(pill)
                 }
             }
+            PanelView.Action.RECORD -> {
+                startRecord()
+            }
             PanelView.Action.STOP -> Player.stop()
             PanelView.Action.EYE -> Player.togglePoints()
+            PanelView.Action.CLOSE -> {
+                settings.panelEnabled = false
+                hideMenu()
+                hide()
+                Overlays.toast(ctx, "Painel fechado · reative em TapFlow → Ajustes")
+            }
             PanelView.Action.LABEL, PanelView.Action.EXPAND -> {
                 if (pill.collapsed) {
                     pill.expand()
@@ -161,6 +171,18 @@ class PanelOverlay(private val ctx: Context) {
         }
         // garante que o painel continua visível no estado correto
         view?.postDelayed({ render() }, 60)
+    }
+
+    /** Grava direto do painel, sem abrir a interface do TapFlow. */
+    private fun startRecord() {
+        hideMenu()
+        if (!Overlays.isAttached) {
+            Overlays.toast(ctx, "Ative a acessibilidade do TapFlow")
+            return
+        }
+        Overlays.startRecording { script ->
+            Overlays.toast(ctx, "Gravação salva: ${script.steps.size} passos")
+        }
     }
 
     private var menu: FrameLayout? = null
@@ -184,11 +206,8 @@ class PanelOverlay(private val ctx: Context) {
         }
         val items = ArrayList<Pair<String, () -> Unit>>()
         items.add("Abrir TapFlow" to { hideMenu(); Overlays.openApp() })
-        items.add("Esconder painel" to {
-            settings.panelEnabled = false
-            hideMenu()
-            hide()
-        })
+        items.add("● Gravar agora" to { startRecord() })
+        items.add(repeatLabel() to { cycleRepeat(); hideMenu(); showMenu() })
         items.add(
             (if (Player.state.value.pointsVisible) "Ocultar cliques" else "Mostrar cliques") to {
                 hideMenu()
@@ -196,7 +215,12 @@ class PanelOverlay(private val ctx: Context) {
             }
         )
         items.add("Velocidade ${settings.speedPct}%" to { cycleSpeed(); hideMenu(); showMenu() })
-        items.add("Fechar menu" to { hideMenu() })
+        items.add("Fechar painel" to {
+            settings.panelEnabled = false
+            hideMenu()
+            hide()
+            Overlays.toast(ctx, "Painel fechado · reative em TapFlow → Ajustes")
+        })
 
         items.forEach { (label, action) ->
             val tv = br.com.tapflow.ui.Ui.tv(ctx, label, 14f, br.com.tapflow.ui.Ui.FG, true).apply {
@@ -233,6 +257,35 @@ class PanelOverlay(private val ctx: Context) {
             y = (p.y + dp(52)).coerceAtMost((screenH() - dp(240)).coerceAtLeast(0))
         }
         if (runCatching { wm.addView(container, mp) }.isSuccess) menu = container
+    }
+
+    private fun repeatValues(): List<Int> = listOf(1, 2, 3, 5, 10, 0)
+
+    private fun repeatLabel(): String {
+        val repeat = Player.activeScript()?.repeat
+        return when {
+            repeat == null -> "Repetições: —"
+            repeat <= 0 -> "Repetições: sem limite"
+            else -> "Repetições: $repeat×"
+        }
+    }
+
+    /** Alterna 1× → 2× → 3× → 5× → 10× → sem limite no script atual. */
+    private fun cycleRepeat() {
+        val repo = ScriptRepo(ctx)
+        val script = Player.activeScript() ?: repo.list().firstOrNull()
+        if (script == null) {
+            Overlays.toast(ctx, "Nenhum script para repetir")
+            return
+        }
+        val values = repeatValues()
+        val index = values.indexOf(script.repeat).let { if (it < 0) 0 else it }
+        script.repeat = values[(index + 1) % values.size]
+        repo.save(script)
+        Overlays.toast(
+            ctx,
+            if (script.repeat <= 0) "Repetir: sem limite" else "Repetir: ${script.repeat}×"
+        )
     }
 
     private fun cycleSpeed() {

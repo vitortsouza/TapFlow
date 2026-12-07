@@ -2,7 +2,6 @@ package br.com.tapflow.overlay
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -14,12 +13,12 @@ import android.view.ViewConfiguration
 import br.com.tapflow.data.Settings
 
 /**
- * Pílula flutuante desenhada à mão: 3 botões (▶/⏸, ⏹, olho), contador e arraste.
+ * Pílula flutuante desenhada à mão: ▶/⏸ gravar ⏹ olho ✕, contador e arraste.
  * Colapsa em uma bolha de 44 dp depois de alguns segundos parada.
  */
 class PanelView(context: Context) : View(context) {
 
-    enum class Action { PLAY_PAUSE, STOP, EYE, LABEL, EXPAND }
+    enum class Action { PLAY_PAUSE, RECORD, STOP, EYE, CLOSE, LABEL, EXPAND }
 
     var state: PanelState = PanelState()
         set(value) {
@@ -50,10 +49,14 @@ class PanelView(context: Context) : View(context) {
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = dp(1f); color = 0x33FFFFFF
     }
-    private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5BD1A6.toInt() }
     private val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFEDEDF2.toInt(); style = Paint.Style.FILL
     }
+    private val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6B6B78.toInt() }
+    private val recordPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = dp(1.6f); color = 0xFFFF5C5C.toInt()
+    }
+    private val recordDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF5C5C.toInt() }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFEDEDF2.toInt(); textSize = dp(12f); textAlign = Paint.Align.CENTER
     }
@@ -71,9 +74,17 @@ class PanelView(context: Context) : View(context) {
 
     private fun dp(v: Float): Float = v * density * (settings.panelScale / 100f)
 
-    private val expandedW get() = dp(180f)
+    private val expandedW get() = dp(252f)
     private val expandedH get() = dp(44f)
     private val bubbleSize get() = dp(44f)
+
+    /** Centros horizontais dos botões, em dp escalado. */
+    private val playX get() = dp(20f)
+    private val recordX get() = dp(58f)
+    private val stopX get() = dp(96f)
+    private val eyeX get() = dp(134f)
+    private val closeX get() = dp(172f)
+    private val counterX get() = dp(216f)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = if (collapsed) bubbleSize else expandedW
@@ -104,20 +115,20 @@ class PanelView(context: Context) : View(context) {
             return
         }
 
-        val playCx = dp(22f)
-        drawPlayPause(canvas, playCx, h / 2f, dp(8f))
+        val cy = h / 2f
+        drawPlayPause(canvas, playX, cy, dp(8f))
+        drawRecord(canvas, recordX, cy)
 
-        val stopCx = dp(66f)
         canvas.drawRoundRect(
-            RectF(stopCx - dp(6f), h / 2f - dp(6f), stopCx + dp(6f), h / 2f + dp(6f)),
+            RectF(stopX - dp(6f), cy - dp(6f), stopX + dp(6f), cy + dp(6f)),
             dp(1.5f), dp(1.5f), fgPaint
         )
 
-        val eyeCx = dp(106f)
-        drawEye(canvas, eyeCx, h / 2f, state.pointsVisible)
+        drawEye(canvas, eyeX, cy, state.pointsVisible)
+        drawClose(canvas, closeX, cy)
 
         if (state.counter.isNotEmpty()) {
-            canvas.drawText(state.counter, dp(148f), h / 2f + dp(4.5f), textPaint)
+            canvas.drawText(state.counter, counterX, cy + dp(4.5f), textPaint)
         }
 
         if (state.running) {
@@ -145,6 +156,13 @@ class PanelView(context: Context) : View(context) {
         }
     }
 
+    private fun drawRecord(c: Canvas, cx: Float, cy: Float) {
+        val r = dp(6.2f)
+        val paint = Paint(recordPaint)
+        c.drawCircle(cx, cy, r, paint)
+        c.drawCircle(cx, cy, dp(2.8f), recordDotPaint)
+    }
+
     private fun drawEye(c: Canvas, cx: Float, cy: Float, visible: Boolean) {
         val rx = dp(8f)
         val ry = dp(4.8f)
@@ -158,6 +176,17 @@ class PanelView(context: Context) : View(context) {
         if (!visible) {
             c.drawLine(cx - rx, cy + ry, cx + rx, cy - ry, paint.apply { color = 0xFF6B6B78.toInt() })
         }
+    }
+
+    private fun drawClose(c: Canvas, cx: Float, cy: Float) {
+        val s = dp(5f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1.6f)
+            color = 0xFF8E8E9C.toInt()
+        }
+        c.drawLine(cx - s, cy - s, cx + s, cy + s, paint)
+        c.drawLine(cx - s, cy + s, cx + s, cy - s, paint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -206,9 +235,11 @@ class PanelView(context: Context) : View(context) {
         val dpi = settings.panelScale / 100f
         val px = x / (density * dpi)
         return when {
-            px < 44f -> Action.PLAY_PAUSE
-            px < 88f -> Action.STOP
-            px < 124f -> Action.EYE
+            px < 39f -> Action.PLAY_PAUSE
+            px < 77f -> Action.RECORD
+            px < 115f -> Action.STOP
+            px < 153f -> Action.EYE
+            px < 194f -> Action.CLOSE
             else -> Action.LABEL
         }
     }

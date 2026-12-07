@@ -15,3 +15,6 @@ apks/
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Log de execução (gerado em runtime)
+tapflow-log.txt

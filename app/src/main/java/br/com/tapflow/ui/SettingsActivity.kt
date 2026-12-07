@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import br.com.tapflow.access.TapService
 import br.com.tapflow.data.Settings
+import br.com.tapflow.data.TapLog
 import br.com.tapflow.overlay.Overlays
 
 /** Ajustes: permissões, painel, pinos e tempo. */
@@ -132,6 +133,22 @@ class SettingsActivity : Activity() {
             settings.showNotification = on
         })
         root.addView(execCard, Ui.matchWrap())
+        root.addView(Ui.spacer(this, 12f))
+
+        // diagnóstico / log
+        val diagCard = Ui.card(this, Ui.tv(this, "Diagnóstico", 15f, Ui.FG, true))
+        diagCard.addView(Ui.spacer(this, 8f))
+        diagCard.addView(Ui.tv(this, "Log salvo em: ${TapLog.path(this)}", 11f, Ui.MUTED))
+        diagCard.addView(Ui.spacer(this, 8f))
+        diagCard.addView(Ui.btn(this, "Exportar log (.txt)") {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TITLE, "tapflow-log.txt")
+            }
+            runCatching { startActivityForResult(intent, 900) }
+        })
+        root.addView(diagCard, Ui.matchWrap())
         root.addView(Ui.spacer(this, 18f))
 
         root.addView(Ui.tv(this, "TapFlow 1.0.0 · offline, sem anúncios, sem coleta de dados.", 12f, Ui.MUTED))
@@ -141,6 +158,18 @@ class SettingsActivity : Activity() {
         addView(Ui.tv(this@SettingsActivity, label, 14f, Ui.FG))
         addView(Ui.tv(this@SettingsActivity, if (ok) "  ✓ ativo" else "  — inativo", 13f,
             if (ok) Ui.ACCENT else Ui.MUTED, true))
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 900 && resultCode == RESULT_OK && data?.data != null) {
+            runCatching {
+                contentResolver.openOutputStream(data.data!!)?.use { out ->
+                    out.write(TapLog.readAll(this).toByteArray())
+                }
+                Overlays.toast(this, "Log exportado")
+            }.onFailure { Overlays.toast(this, "Falha ao exportar log") }
+        }
     }
 
     private fun notificationsEnabled(): Boolean {

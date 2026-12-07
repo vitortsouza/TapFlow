@@ -27,6 +27,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        br.com.tapflow.data.TapLog.init(this)
+        br.com.tapflow.data.TapLog.i("App", "MainActivity onCreate")
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 10)
         }
@@ -267,23 +269,48 @@ class MainActivity : Activity() {
 
     private fun showMenu(script: Script) {
         val items = arrayOf(
-            "▶ Rodar", "Editar passos", "Renomear", "Duplicar", "Compartilhar", "Excluir"
+            "▶ Rodar", "Repetições (${if (script.repeat <= 0) "∞" else script.repeat}×)",
+            "Editar passos", "Renomear", "Duplicar", "Compartilhar", "Excluir"
         )
         AlertDialog.Builder(this, Ui.dialogTheme())
             .setTitle(script.name)
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> run(script)
-                    1 -> openEditor(script)
-                    2 -> rename(script)
-                    3 -> {
+                    1 -> editRepeat(script)
+                    2 -> openEditor(script)
+                    3 -> rename(script)
+                    4 -> {
                         repo.duplicate(script)
                         build()
                     }
-                    4 -> share(script)
-                    5 -> confirmDelete(script)
+                    5 -> share(script)
+                    6 -> confirmDelete(script)
                 }
             }
+            .show()
+    }
+
+    private fun editRepeat(script: Script) {
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(script.repeat.toString())
+            setTextColor(Ui.FG)
+            setHint("0 = sem limite")
+            setPadding(Ui.dp(this@MainActivity, 12f), Ui.dp(this@MainActivity, 10f),
+                Ui.dp(this@MainActivity, 12f), Ui.dp(this@MainActivity, 10f))
+        }
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Quantas vezes repetir")
+            .setMessage("1 = uma vez (padrão). 0 = sem limite.")
+            .setView(input)
+            .setPositiveButton("Salvar") { _, _ ->
+                script.repeat = (input.text.toString().toIntOrNull() ?: 1).coerceIn(0, 100000)
+                repo.save(script)
+                Overlays.toast(this, if (script.repeat <= 0) "Repetir: sem limite" else "Repetir: ${script.repeat}×")
+                build()
+            }
+            .setNegativeButton("Cancelar", null)
             .show()
     }
 
