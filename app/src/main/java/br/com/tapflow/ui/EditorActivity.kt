@@ -17,9 +17,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import br.com.tapflow.access.TapService
 import br.com.tapflow.core.Script
+import br.com.tapflow.core.Schedule
 import br.com.tapflow.core.Step
 import br.com.tapflow.core.StepType
+import br.com.tapflow.core.Trigger
 import br.com.tapflow.data.ScriptRepo
+import br.com.tapflow.receiver.Scheduler
 import br.com.tapflow.overlay.Overlays
 import br.com.tapflow.playback.Player
 
@@ -159,7 +162,16 @@ class EditorActivity : Activity() {
 
     private fun updateHeader() {
         titleView.text = script.name
-        subView.text = script.summaryLine()
+        val extras = buildString {
+            val t = script.trigger
+            if (t != null && t.type != "none" && t.value.isNotBlank()) {
+                append(" · gatilho ") 
+                append(if (t.type == "viewId") "ID" else "texto")
+            }
+            val s = script.schedule
+            if (s != null && s.enabled) append(" · %02d:%02d".format(s.hour, s.minute))
+        }
+        subView.text = script.summaryLine() + extras
         if (script.steps.isEmpty()) removeEmptyHint() else Unit
     }
 
@@ -277,6 +289,12 @@ class EditorActivity : Activity() {
             }
         }
         col.addView(targetBtn, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        col.addView(Ui.btn(ctx, triggerLabel()) { triggerDialog() }, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        col.addView(Ui.btn(ctx, scheduleLabel()) { scheduleDialog() }, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 6f))
+        col.addView(Ui.tv(ctx, "Gatilho roda o script quando o texto/ID aparece. Agendamento roda no horário escolhido (precisa de acessibilidade ativa).", 11f, Ui.MUTED), Ui.matchWrap())
 
         AlertDialog.Builder(ctx, Ui.dialogTheme())
             .setTitle("Execução")
@@ -287,6 +305,174 @@ class EditorActivity : Activity() {
                 script.jitterTimePct = jitterField.text.toString().toIntOrNull()?.coerceIn(0, 40) ?: script.jitterTimePct
                 script.jitterPosPx = jitterPosField.text.toString().toIntOrNull()?.coerceIn(0, 40) ?: script.jitterPosPx
                 repo.save(script)
+                updateHeader()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun triggerLabel(): String {
+        val t = script.trigger
+        return when {
+            t == null || t.type == "none" -> "Gatilho: nenhum"
+            t.type == "viewId" -> "Gatilho: ID “${t.value}”"
+            t.type == "notification" -> "Gatilho: notificação “${t.value}”"
+            else -> "Gatilho: texto “${t.value}”"
+        }
+    }
+
+    private fun scheduleLabel(): String {
+        val s = script.schedule
+        return if (s != null && s.enabled) "Agendado: %02d:%02d".format(s.hour, s.minute) else "Agendar diariamente: não"
+    }
+
+    private fun triggerDialog() {
+        val options = arrayOf("Nenhum", "Texto de botão", "ID de view", "Texto de notificação")
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Gatilho")
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    script.trigger = null
+                    repo.save(script)
+                    updateHeader()
+                    return@setItems
+                }
+                val type = when (which) {
+                    1 -> "text"
+                    2 -> "viewId"
+                    else -> "notification"
+                }
+                triggerForm(type)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun triggerForm(type: String) {
+        val ctx = this
+        val col = Ui.column(ctx).apply {
+            setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 8f), Ui.dp(ctx, 16f), Ui.dp(ctx, 4f))
+        }
+        val valueField = android.widget.EditText(ctx).apply {
+            setText(script.trigger?.takeIf { it.type == type }?.value ?: "")
+            hint = when (type) {
+                "viewId" -> "com.app:id/botao"
+                "notification" -> "palavra na notificação"
+                else -> "texto do botão"
+            }
+            setTextColor(Ui.FG)
+            setHintTextColor(Ui.MUTED)
+        }
+        col.addView(Ui.tv(ctx, "Texto/ID", 12f, Ui.MUTED))
+        col.addView(valueField, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        val pkgField = android.widget.EditText(ctx).apply {
+            setText(script.trigger?.packageName.orEmpty())
+            hint = "pacote do app (opcional)"
+            setTextColor(Ui.FG)
+            setHintTextColor(Ui.MUTED)
+        }
+        col.addView(Ui.tv(ctx, "Restringir a um app (opcional)", 12f, Ui.MUTED))
+        col.addView(pkgField, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        val once = android.widget.CheckBox(ctx).apply {
+            text = "Rodar uma vez só"
+            isChecked = script.trigger?.once == true
+            setTextColor(Ui.FG)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+        }
+        col.addView(once, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 6f))
+        col.addView(Ui.tv(ctx, "Dica: abra o app alvo com o gatilho ativo; o script roda quando o botão aparecer.", 11f, Ui.MUTED), Ui.matchWrap())
+
+        AlertDialog.Builder(ctx, Ui.dialogTheme())
+            .setTitle("Gatilho")
+            .setView(col)
+            .setPositiveButton("Salvar") { _, _ ->
+                val value = valueField.text.toString().trim()
+                if (value.isBlank()) {
+                    Overlays.toast(ctx, "Informe o texto ou ID")
+                    return@setPositiveButton
+                }
+                script.trigger = Trigger(
+                    type = type,
+                    value = value,
+                    packageName = pkgField.text.toString().trim(),
+                    once = once.isChecked
+                )
+                repo.save(script)
+                updateHeader()
+                Overlays.toast(ctx, "Gatilho salvo")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun scheduleDialog() {
+        AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Agendamento")
+            .setItems(arrayOf("Desativar", "Definir horário")) { _, which ->
+                if (which == 0) {
+                    script.schedule = Schedule(enabled = false)
+                    repo.save(script)
+                    Scheduler.cancel(this, script.id)
+                    updateHeader()
+                    return@setItems
+                }
+                val s = script.schedule
+                android.app.TimePickerDialog(
+                    this,
+                    { _, hour, minute ->
+                        val sched = Schedule(hour, minute, true)
+                        script.schedule = sched
+                        repo.save(script)
+                        Scheduler.scheduleNext(this, script)
+                        updateHeader()
+                        Overlays.toast(this, "Agendado para %02d:%02d".format(hour, minute))
+                    },
+                    s?.hour ?: 8,
+                    s?.minute ?: 0,
+                    true
+                ).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /** P1: repetir o passo N vezes com deslocamento (padrão “grade”). */
+    private fun duplicateWithOffset(index: Int) {
+        val ctx = this
+        val col = Ui.column(ctx).apply { setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 8f), Ui.dp(ctx, 16f), Ui.dp(ctx, 4f)) }
+        val countField = numericField("Quantidade", 3)
+        col.addView(Ui.tv(ctx, "Quantas cópias (1–20)", 12f, Ui.MUTED))
+        col.addView(countField, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        val dxField = numericField("Deslocamento X (%)", 10)
+        col.addView(Ui.tv(ctx, "Deslocamento X em % da tela", 12f, Ui.MUTED))
+        col.addView(dxField, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
+        val dyField = numericField("Deslocamento Y (%)", 0)
+        col.addView(Ui.tv(ctx, "Deslocamento Y em % da tela", 12f, Ui.MUTED))
+        col.addView(dyField, Ui.matchWrap())
+
+        AlertDialog.Builder(ctx, Ui.dialogTheme())
+            .setTitle("Repetir com deslocamento")
+            .setView(col)
+            .setPositiveButton("Criar") { _, _ ->
+                val count = (countField.text.toString().toIntOrNull() ?: 3).coerceIn(1, 20)
+                val dx = (dxField.text.toString().toFloatOrNull() ?: 10f) / 100f
+                val dy = (dyField.text.toString().toFloatOrNull() ?: 0f) / 100f
+                val base = script.steps[index]
+                for (i in 1..count) {
+                    val copy = base.copyDeep()
+                    copy.x = (base.x + dx * i).coerceIn(0f, 1f)
+                    copy.y = (base.y + dy * i).coerceIn(0f, 1f)
+                    copy.x2 = (base.x2 + dx * i).coerceIn(0f, 1f)
+                    copy.y2 = (base.y2 + dy * i).coerceIn(0f, 1f)
+                    script.steps.add(index + i, copy)
+                }
+                repo.save(script)
+                adapter.notifyDataSetChanged()
                 updateHeader()
             }
             .setNegativeButton("Cancelar", null)
@@ -336,7 +522,7 @@ class EditorActivity : Activity() {
     }
 
     private fun addStep() {
-        val items = arrayOf("Toque no centro", "Toque longo no centro", "Deslizar", "Espera")
+        val items = arrayOf("Toque no centro", "Toque longo no centro", "Deslizar", "Deslizar 2 dedos", "Espera")
         AlertDialog.Builder(this, Ui.dialogTheme())
             .setTitle("Novo passo")
             .setItems(items) { _, which ->
@@ -353,7 +539,13 @@ class EditorActivity : Activity() {
                         step.holdMs = 800
                     }
                     2 -> step.type = StepType.SWIPE
-                    3 -> step.type = StepType.WAIT
+                    3 -> {
+                        step.type = StepType.SWIPE
+                        step.fingers = 2
+                        step.path = mutableListOf(0.4f, 0.7f, 0.4f, 0.3f)
+                        step.path2 = mutableListOf(0.6f, 0.7f, 0.6f, 0.3f)
+                    }
+                    4 -> step.type = StepType.WAIT
                 }
                 script.steps.add(step)
                 repo.save(script)
@@ -476,7 +668,7 @@ class EditorActivity : Activity() {
                 dialog.dismiss()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val items = arrayOf("Duplicar passo", "Inserir espera depois", "Excluir passo")
+                val items = arrayOf("Duplicar passo", "Inserir espera depois", "Repetir com deslocamento", "Excluir passo")
                 AlertDialog.Builder(ctx, Ui.dialogTheme()).setItems(items) { _, which ->
                     when (which) {
                         0 -> {
@@ -491,6 +683,9 @@ class EditorActivity : Activity() {
                             adapter.notifyItemInserted(index + 1)
                         }
                         2 -> {
+                            duplicateWithOffset(index)
+                        }
+                        3 -> {
                             script.steps.removeAt(index)
                             repo.save(script)
                             adapter.notifyItemRemoved(index)

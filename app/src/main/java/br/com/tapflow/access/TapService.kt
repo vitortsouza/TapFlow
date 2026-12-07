@@ -97,6 +97,31 @@ class TapService : AccessibilityService() {
         dispatchPath(path, holdMs.coerceAtLeast(1L), onEnd)
     }
 
+    /** Dois dedos: os strokes começam juntos e têm a mesma duração (P2). */
+    fun dispatchTwoFingers(
+        first: Path,
+        second: Path,
+        durationMs: Long,
+        onEnd: ((Boolean) -> Unit)? = null
+    ) {
+        if (durationMs <= 0) {
+            onEnd?.invoke(false)
+            return
+        }
+        val d = durationMs.coerceAtLeast(1L)
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(first, 0L, d))
+            .addStroke(GestureDescription.StrokeDescription(second, 0L, d))
+            .build()
+        val accepted = runCatching {
+            dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) = onEnd?.invoke(true) ?: Unit
+                override fun onCancelled(gestureDescription: GestureDescription?) = onEnd?.invoke(false) ?: Unit
+            }, null)
+        }.getOrDefault(false)
+        if (!accepted) onEnd?.invoke(false)
+    }
+
     fun swipe(points: List<Pair<Float, Float>>, durationMs: Long, onEnd: ((Boolean) -> Unit)? = null) {
         if (points.size < 2) return
         val path = Path().apply {

@@ -17,7 +17,11 @@ data class Step(
     var durationMs: Long = 240L,
     var delayMs: Long = 300L,
     /** Caminho do swipe em pares [x0,y0,x1,y1,...] normalizados. Vazio = linha reta (x,y)->(x2,y2). */
-    var path: MutableList<Float> = mutableListOf()
+    var path: MutableList<Float> = mutableListOf(),
+    /** Quantidade de dedos do gesto (1 ou 2). */
+    var fingers: Int = 1,
+    /** Segundo dedo (P2), mesmo formato de [path]. */
+    var path2: MutableList<Float> = mutableListOf()
 ) {
     val isSwipe: Boolean get() = type == StepType.SWIPE
 
@@ -34,7 +38,7 @@ data class Step(
         else -> holdMs
     }
 
-    fun copyDeep(): Step = copy(path = path.toMutableList())
+    fun copyDeep(): Step = copy(path = path.toMutableList(), path2 = path2.toMutableList())
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("type", type.name)
@@ -47,6 +51,10 @@ data class Step(
         put("delayMs", delayMs)
         if (type == StepType.SWIPE && path.isNotEmpty()) {
             put("path", JSONArray(path.map { it.toDouble() }))
+        }
+        if (fingers > 1) {
+            put("fingers", fingers)
+            if (path2.isNotEmpty()) put("path2", JSONArray(path2.map { it.toDouble() }))
         }
     }
 
@@ -63,6 +71,10 @@ data class Step(
             step.delayMs = o.optLong("delayMs", 300L)
             o.optJSONArray("path")?.let { arr ->
                 for (i in 0 until arr.length()) step.path.add(arr.optDouble(i, 0.0).toFloat())
+            }
+            step.fingers = o.optInt("fingers", 1).coerceIn(1, 2)
+            o.optJSONArray("path2")?.let { arr ->
+                for (i in 0 until arr.length()) step.path2.add(arr.optDouble(i, 0.0).toFloat())
             }
             return step
         }

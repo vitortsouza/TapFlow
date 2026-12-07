@@ -65,10 +65,7 @@ object Overlays {
     }
 
     fun refreshPanel() {
-        panel?.let { p ->
-            if (!p.isShown) p.show()
-            p.render()
-        }
+        panel?.render()
     }
 
     fun openApp() {
@@ -129,6 +126,7 @@ object Overlays {
     // ----- utilidades -----
 
     fun toast(ctx: Context, msg: String) {
+        if (Settings(ctx).silentMode) return
         main.post { Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_SHORT).show() }
     }
 

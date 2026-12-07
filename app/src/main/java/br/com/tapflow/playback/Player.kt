@@ -211,6 +211,19 @@ object Player {
             StepType.SWIPE -> {
                 val pts = swipePoints(step, svc, script, settings)
                 val dur = step.durationMs.coerceIn(30L, 5000L)
+                if (step.fingers >= 2) {
+                    val second = if (step.path2.size >= 4) step.path2
+                    else listOf((step.x + 0.2f).coerceAtMost(1f), step.y, (step.x2 + 0.2f).coerceAtMost(1f), step.y2)
+                    val pair = br.com.tapflow.core.MultiFinger.toPaths(
+                        br.com.tapflow.core.MultiFinger.FingerPath(step.path.ifEmpty { listOf(step.x, step.y, step.x2, step.y2) }.toPairs()),
+                        br.com.tapflow.core.MultiFinger.FingerPath(second.toPairs()),
+                        svc.screenW, svc.screenH
+                    )
+                    if (pair != null) {
+                        awaitTwoFingers(svc, pair.first, pair.second, dur)
+                        return
+                    }
+                }
                 awaitGesture(svc, pointsPath(pts), dur)
             }
             else -> {
@@ -246,11 +259,28 @@ object Player {
         return listOf(step.x * w + jx to step.y * h + jy, step.x2 * w + jx to step.y2 * h + jy)
     }
 
+    private fun List<Float>.toPairs(): List<Pair<Float, Float>> {
+        val out = ArrayList<Pair<Float, Float>>(size / 2)
+        var i = 0
+        while (i + 1 < size) {
+            out.add(this[i] to this[i + 1])
+            i += 2
+        }
+        return out
+    }
+
     private fun pointsPath(pts: List<Pair<Float, Float>>): Path = Path().apply {
         if (pts.isEmpty()) return@apply
         moveTo(pts[0].first, pts[0].second)
         for (i in 1 until pts.size) lineTo(pts[i].first, pts[i].second)
     }
+
+    private suspend fun awaitTwoFingers(svc: TapService, a: Path, b: Path, durationMs: Long): Boolean =
+        suspendCancellableCoroutine { cont ->
+            svc.dispatchTwoFingers(a, b, durationMs) { ok ->
+                if (cont.isActive) cont.resume(ok)
+            }
+        }
 
     private suspend fun awaitGesture(svc: TapService, path: Path, durationMs: Long): Boolean =
         suspendCancellableCoroutine { cont ->
