@@ -1,6 +1,6 @@
 # TapFlow — documentação de continuidade
 
-> Última atualização: 08/12/2026 · versão **1.2.0 (7)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android).
+> Última atualização: 08/12/2026 · versão **1.2.1 (8)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual de scripts.
 
 Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) consiga retomar o projeto sem reler o histórico da conversa.
 
@@ -113,6 +113,7 @@ Concluído: M1–M5 + revisão técnica completa (bugs críticos, segurança, da
 - **Auth:** JWT (HS256, 30 dias), secret em `JWT_SECRET` (Sites secret).
 - **Cliente Android:** `br.com.tapflow.sync.SyncManager` + `SyncActivity` (config, login, sync).
 - **Offline-first:** scripts locais são a fonte de verdade; push envia todos, pull mescla por updatedAt (last-write-wins).
+- **Reordenação manual:** cada `Script` tem campo `order` persistido e sincronizado. Na tela inicial, menu ⋮ oferece ▲ Subir, ▼ Descer, ⤒ Topo, ⤓ Final. Migração automática atribui ordem por recência para scripts antigos. Mover bumpa `updatedAt`, propagando a ordem via sync.
 - **Pendente:** sincronização automática em background, resolução de conflitos mais refinada, testes no aparelho.
 
 Possíveis próximos passos (não implementados):

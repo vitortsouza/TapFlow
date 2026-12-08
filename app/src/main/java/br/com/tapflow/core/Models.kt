@@ -135,7 +135,9 @@ data class Script(
     var trigger: Trigger? = null,
     var schedule: Schedule? = null,
     var createdAt: Long = System.currentTimeMillis(),
-    var updatedAt: Long = System.currentTimeMillis()
+    var updatedAt: Long = System.currentTimeMillis(),
+    /** Ordem manual na tela inicial (menor = mais acima). 0 = não definida (usa recência). */
+    var order: Long = 0L
 ) {
     fun estimatedMs(): Long {
         if (steps.isEmpty()) return 0L
@@ -169,6 +171,7 @@ data class Script(
         put("recH", recH)
         put("createdAt", createdAt)
         put("updatedAt", updatedAt)
+        put("order", order)
         trigger?.let { put("trigger", it.toJson()) }
         schedule?.let { put("schedule", it.toJson()) }
         val arr = JSONArray()
@@ -193,6 +196,7 @@ data class Script(
             s.recH = o.optInt("recH", 2340)
             s.createdAt = o.optLong("createdAt", System.currentTimeMillis())
             s.updatedAt = o.optLong("updatedAt", s.createdAt)
+            s.order = o.optLong("order", 0L)
             o.optJSONObject("trigger")?.let { s.trigger = Trigger.fromJson(it) }
             o.optJSONObject("schedule")?.let { s.schedule = Schedule.fromJson(it) }
             val arr = o.optJSONArray("steps") ?: JSONArray()

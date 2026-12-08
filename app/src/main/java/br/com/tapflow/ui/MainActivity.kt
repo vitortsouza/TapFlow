@@ -302,7 +302,8 @@ class MainActivity : Activity() {
     private fun showMenu(script: Script) {
         val items = arrayOf(
             "▶ Rodar", "Repetições (${if (script.repeat <= 0) "∞" else script.repeat}×)",
-            "Editar passos", "Renomear", "Duplicar", "Compartilhar", "Excluir"
+            "Editar passos", "Renomear", "Duplicar", "Compartilhar",
+            "▲ Subir", "▼ Descer", "⤒ Topo", "⤓ Final", "Excluir"
         )
         AlertDialog.Builder(this, Ui.dialogTheme())
             .setTitle(script.name)
@@ -317,7 +318,11 @@ class MainActivity : Activity() {
                         build()
                     }
                     5 -> share(script)
-                    6 -> confirmDelete(script)
+                    6 -> { repo.moveUp(script); build() }
+                    7 -> { repo.moveDown(script); build() }
+                    8 -> { repo.moveToTop(script); build() }
+                    9 -> { repo.moveToBottom(script); build() }
+                    10 -> confirmDelete(script)
                 }
             }
             .show()
