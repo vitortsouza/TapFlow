@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.random.Random
 
@@ -121,9 +122,12 @@ object Player {
         Overlays.showPoints(script)
 
         val target = script.targetPackage
-        if (target.isNotBlank()) launchTargetApp(ctx, target)
 
         job = scope.launch {
+            if (target.isNotBlank()) {
+                openTarget(ctx, target)
+                delay(600)
+            }
             var cycle = 0
             try {
                 while (true) {
@@ -145,6 +149,7 @@ object Player {
                 }
             } finally {
                 val finishedScript = script.name
+                val doneCycles = _state.value.cycles
                 _state.value = PlayState(
                     running = false, paused = false, index = 0, total = 0,
                     cycles = 0, scriptId = "", scriptName = "", pointsVisible = false
@@ -152,7 +157,7 @@ object Player {
                 Overlays.hidePoints()
                 Overlays.hideNotification(ctx)
                 Overlays.refreshPanel()
-                TapLog.i("Player", "fim \"$finishedScript\" ciclos=${_state.value.cycles}")
+                TapLog.i("Player", "fim \"$finishedScript\" ciclos=$doneCycles")
                 Overlays.toast(appCtx ?: ctx, "Fim: $finishedScript")
                 job = null
             }
@@ -231,18 +236,24 @@ object Player {
                         svc.screenW, svc.screenH
                     )
                     if (pair != null) {
-                        awaitTwoFingers(svc, pair.first, pair.second, dur)
+                        if (!awaitTwoFingers(svc, pair.first, pair.second, dur)) {
+                            TapLog.d("Player", "gesto 2 dedos falhou/cancelado")
+                        }
                         return
                     }
                 }
-                awaitGesture(svc, pointsPath(pts), dur)
+                if (!awaitGesture(svc, pointsPath(pts), dur)) {
+                    TapLog.d("Player", "swipe falhou/cancelado")
+                }
             }
             else -> {
                 val px = step.x * svc.screenW + posJitter(script, settings, svc)
                 val py = step.y * svc.screenH + posJitter(script, settings, svc)
                 val hold = if (step.type == StepType.LONG_PRESS) step.holdMs.coerceAtLeast(200L)
                 else step.holdMs.coerceIn(1L, 200L)
-                awaitGesture(svc, pointsPath(listOf(px to py)), hold)
+                if (!awaitGesture(svc, pointsPath(listOf(px to py)), hold)) {
+                    TapLog.d("Player", "toque falhou/cancelado em (${px.toInt()},${py.toInt()})")
+                }
             }
         }
     }
@@ -286,33 +297,39 @@ object Player {
         for (i in 1 until pts.size) lineTo(pts[i].first, pts[i].second)
     }
 
+    /**
+     * Espera o gesto terminar, com timeout: se o sistema não chamar o callback, a
+     * execução segue em vez de congelar para sempre.
+     */
     private suspend fun awaitTwoFingers(svc: TapService, a: Path, b: Path, durationMs: Long): Boolean =
-        suspendCancellableCoroutine { cont ->
-            svc.dispatchTwoFingers(a, b, durationMs) { ok ->
-                if (cont.isActive) cont.resume(ok)
-            }
-        }
-
-    private suspend fun awaitGesture(svc: TapService, path: Path, durationMs: Long): Boolean =
-        suspendCancellableCoroutine { cont ->
-            service?.let { s ->
-                s.dispatchPath(path, durationMs) { ok ->
+        withTimeoutOrNull(durationMs + GESTURE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                svc.dispatchTwoFingers(a, b, durationMs) { ok ->
                     if (cont.isActive) cont.resume(ok)
                 }
-            } ?: cont.resume(false)
-        }
-
-    private fun launchTargetApp(ctx: Context, pkg: String) {
-        runCatching {
-            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
-            if (intent != null) {
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                ctx.startActivity(intent)
-                Thread.sleep(600)
             }
-        }
+        } ?: false
+
+    private suspend fun awaitGesture(svc: TapService, path: Path, durationMs: Long): Boolean =
+        withTimeoutOrNull(durationMs + GESTURE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                service?.dispatchPath(path, durationMs) { ok ->
+                    if (cont.isActive) cont.resume(ok)
+                } ?: cont.resume(false)
+            }
+        } ?: false
+
+    private suspend fun openTarget(ctx: Context, pkg: String) {
+        runCatching {
+            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return@runCatching
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(intent)
+        }.onFailure { TapLog.d("Player", "app alvo falhou: ${it.message}") }
     }
 
     /** Mede o tempo real de um ciclo (usado pela UI de testes). */
     fun startMeasure(): Long = SystemClock.uptimeMillis()
+
+    /** Folga extra antes de considerar um gesto perdido. */
+    private const val GESTURE_TIMEOUT_MS = 2000L
 }

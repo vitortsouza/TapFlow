@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Build
+import android.os.SystemClock
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import br.com.tapflow.data.TapLog
@@ -21,6 +22,19 @@ class TapService : AccessibilityService() {
     var screenH: Int = 0
         private set
 
+    /** Estatísticas do último gesto, usadas pela tela de diagnóstico. */
+    @Volatile
+    var lastGestureOk: Boolean = false
+        private set
+
+    @Volatile
+    var lastGestureMs: Long = 0L
+        private set
+
+    @Volatile
+    var gestureCount: Int = 0
+        private set
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -29,6 +43,13 @@ class TapService : AccessibilityService() {
         Player.attach(this)
         Overlays.attach(this)
         Triggers.attach(this)
+        TapLog.i("A11y", "serviço conectado · tela ${screenW}x$screenH")
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        readScreenSize()
+        TapLog.i("A11y", "configuração mudou · tela ${screenW}x$screenH")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -53,9 +74,11 @@ class TapService : AccessibilityService() {
             Overlays.detach()
             Triggers.detach()
             instance = null
+            TapLog.i("A11y", "serviço desconectado")
         }
     }
 
+    /** Recalcula o tamanho da tela; chamado na conexão e em cada mudança de configuração. */
     fun readScreenSize() {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -72,26 +95,39 @@ class TapService : AccessibilityService() {
         }
     }
 
+    private fun recordResult(ok: Boolean, startedAt: Long) {
+        lastGestureOk = ok
+        lastGestureMs = SystemClock.uptimeMillis() - startedAt
+        gestureCount++
+        if (!ok) TapLog.d("A11y", "gesto recusado/cancelado (${lastGestureMs}ms)")
+    }
+
     /** Dispara um caminho como um gesto único. */
     fun dispatchPath(path: Path, durationMs: Long, onEnd: ((Boolean) -> Unit)? = null) {
         if (durationMs <= 0) {
             onEnd?.invoke(false)
             return
         }
+        val startedAt = SystemClock.uptimeMillis()
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceAtLeast(1L))
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         val accepted = runCatching {
             dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
+                    recordResult(true, startedAt)
                     onEnd?.invoke(true)
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
+                    recordResult(false, startedAt)
                     onEnd?.invoke(false)
                 }
             }, null)
         }.getOrDefault(false)
-        if (!accepted) onEnd?.invoke(false)
+        if (!accepted) {
+            recordResult(false, startedAt)
+            onEnd?.invoke(false)
+        }
     }
 
     fun tap(px: Float, py: Float, holdMs: Long = 40L, onEnd: ((Boolean) -> Unit)? = null) {
@@ -110,6 +146,7 @@ class TapService : AccessibilityService() {
             onEnd?.invoke(false)
             return
         }
+        val startedAt = SystemClock.uptimeMillis()
         val d = durationMs.coerceAtLeast(1L)
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(first, 0L, d))
@@ -117,15 +154,31 @@ class TapService : AccessibilityService() {
             .build()
         val accepted = runCatching {
             dispatchGesture(gesture, object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) = onEnd?.invoke(true) ?: Unit
-                override fun onCancelled(gestureDescription: GestureDescription?) = onEnd?.invoke(false) ?: Unit
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    recordResult(true, startedAt); onEnd?.invoke(true)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    recordResult(false, startedAt); onEnd?.invoke(false)
+                }
             }, null)
         }.getOrDefault(false)
-        if (!accepted) onEnd?.invoke(false)
+        if (!accepted) {
+            recordResult(false, startedAt)
+            onEnd?.invoke(false)
+        }
     }
 
+    /**
+     * Swipe por pontos. O callback é SEMPRE chamado (inclusive com menos de 2 pontos),
+     * porque quem chama espera uma resposta para seguir para o próximo passo.
+     */
     fun swipe(points: List<Pair<Float, Float>>, durationMs: Long, onEnd: ((Boolean) -> Unit)? = null) {
-        if (points.size < 2) return
+        if (points.size < 2) {
+            TapLog.d("A11y", "swipe ignorado: ${points.size} ponto(s)")
+            onEnd?.invoke(false)
+            return
+        }
         val path = Path().apply {
             moveTo(points.first().first, points.first().second)
             for (i in 1 until points.size) lineTo(points[i].first, points[i].second)
