@@ -1,9 +1,9 @@
 # TapFlow — clique automático com gravação de passos
 
-App Android (sem root, offline) que **grava** toques e gestos em qualquer app, **edita** os passos e **reproduz** com o mesmo timing. Unifica o que existe de melhor nos dois apps analisados (`com.ksxkq.autoclick` e `autoclicker...autoclickerforgames`).
+App Android (sem root, offline) que **grava** toques e gestos em qualquer app, **edita** os passos e **reproduz** com o mesmo timing.
 
 - **Pacote:** `br.com.tapflow`
-- **Versão:** 1.0.0 (M1–M5 concluídos)
+- **Versão:** 1.1.0 (2)
 - **minSdk 26 · targetSdk 35 · compileSdk 35**
 - **Kotlin + Android Views (programáticas)**, sem Compose, sem Room, sem rede
 - **APK:** `app/build/outputs/apk/debug/app-debug.apk`
@@ -13,43 +13,73 @@ App Android (sem root, offline) que **grava** toques e gestos em qualquer app, *
 ```bash
 wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew compileDebugKotlin'
 wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew assembleDebug'
+wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew lintDebug'
 ```
 
 SDK esperado em `/home/vitor/android-sdk` (configurado em `local.properties`).
 Instalar no aparelho: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 
+**Release assinado:** crie `keystore.properties` na raiz (fora do git) com
+`storeFile`, `storePassword`, `keyAlias` e `keyPassword`. Sem esse arquivo o
+`assembleRelease` gera um APK **não assinado** (útil para conferir o R8).
+
 ## Como usar (3 toques)
 
 1. **Ativar acessibilidade** (tela inicial → botão). Sem isso o app não dispara toques.
-2. **● Gravar novo** → o app vai para segundo plano, abre o app que você quer automatizar e faça os toques (contagem 3-2-1, barra vermelha no topo com contador e **Parar**).
+2. **● Gravar novo** → o app vai para segundo plano, abre o app que você quer automatizar e faça os toques (contagem 3-2-1, barra vermelha no topo com contador, **Pausar** e **Parar**).
 3. Parar → o script é salvo e aparece na lista. **▶** roda; tocar no item abre o **editor**.
+
+## Gravação: dois modos
+
+| Modo | Como funciona | Quando usar |
+|---|---|---|
+| **Overlay** (padrão) | Uma camada de acessibilidade captura o gesto e o **reenvia** ao app de baixo com `dispatchGesture`. A camada só alterna `FLAG_NOT_TOUCHABLE` durante o envio (nunca é removida). | Qualquer app, inclusive jogos e canvas |
+| **Sem overlay** (`Ajustes → Gravar sem overlay`) | O toque chega ao app **nativamente**; a posição vem dos limites do nó clicado nos eventos de acessibilidade. | Apps com botões/forms; latência zero |
+
+## Recursos
+
+- Gravar taps, toques longos, swipes (com o caminho real) e pausas.
+- Editar passos: reordenar, mudar atraso/duração/posição, inserir, duplicar, excluir, **desfazer/refazer** (20 níveis), repetir com deslocamento.
+- Reproduzir com loop, intervalo, velocidade, variação humana e "parar após N".
+- Painel flutuante (pílula 252×48 dp) com ▶/⏸, ⏺, ⏹, olho, recolher e menu com lista de gravações.
+- Pinos numerados mostrando cada clique.
+- Gatilho por texto/ID de botão/notificação, agendamento diário, gestos de 2 dedos.
+- **Rodar sozinho ao abrir o app alvo** (perfil por app), marcado em *Configurar execução*.
+- **Backup/restauração** de todos os scripts em um `.zip`.
+- **Diagnóstico** em Ajustes: serviço, tela, contagem de gestos, último resultado, teste de toque, exportação de log.
 
 ## Estrutura
 
 ```
 app/src/main/java/br/com/tapflow/
-  core/      Models.kt (Step, Script, Trigger, Schedule + JSON), MultiFinger.kt
-  data/      ScriptRepo.kt (1 JSON por script em filesDir/scripts), Settings.kt, Shortcuts.kt
-  access/    TapService.kt (AccessibilityService + dispatchGesture), Triggers.kt (P2)
-  playback/  Player.kt (fila de gestos com pause, loop, jitter, velocidade)
+  core/      Models.kt (Step, Script, Trigger, Schedule + JSON v2), MultiFinger.kt
+  data/      ScriptRepo.kt (1 JSON por script; escrita atômica + cache),
+             TapLog.kt (log assíncrono + crash handler), Backup.kt (zip),
+             Settings.kt, Shortcuts.kt
+  access/    TapService.kt (AccessibilityService, dispatchGesture, métricas),
+             Triggers.kt (texto/ID/notificação), AppWatcher.kt (rodar ao abrir)
+  playback/  Player.kt (fila de gestos com timeout, pause, loop, jitter, velocidade)
   record/    Recorder.kt (MotionEvent → Step com timing real)
   overlay/   Overlays.kt (gerência), PanelOverlay.kt + PanelView.kt (pílula),
-             PointOverlay.kt (pinos numerados), RecordOverlay.kt (captura + barra)
-  receiver/  ControlReceiver.kt (ações da notificação), Scheduler.kt, BootReceiver.kt
-  ui/        MainActivity, EditorActivity, SettingsActivity, RunActivity,
-             MiniMapView (posicionar passo), AppPicker, Ui (helpers)
+             PointOverlay.kt (pinos), RecordOverlay.kt (captura + barra),
+             RecordBridge.kt (gravação por eventos)
+  receiver/  ControlReceiver.kt, Scheduler.kt, BootReceiver.kt
+  ui/        MainActivity, EditorActivity, SettingsActivity, MiniMapView,
+             AppPicker, Ui (helpers)
 ```
 
 ## Fluxo técnico
 
-- A gravação usa um **overlay de acessibilidade em tela cheia** que recebe o `MotionEvent` e **reenvia** o gesto com `dispatchGesture` no `ACTION_UP` (é a única forma de gravar toques reais sem root; custa ~50 ms por toque).
-- A reprodução encadeia gestos pelo callback `GestureResultCallback` (nunca `sleep` fixo), o que mantém o timing real.
-- Coordenadas são gravadas **normalizadas (0–1)** e convertidas para pixels no momento de executar.
-- Pinos são uma janela `FLAG_NOT_TOUCHABLE`, então nunca roubam toque do app de baixo.
-- Painel é `TYPE_ACCESSIBILITY_OVERLAY` (não pede "sobrepor outros apps" quando o serviço está ligado).
+- Gravação: overlay `TYPE_ACCESSIBILITY_OVERLAY` em tela cheia captura o `MotionEvent` e **reenvia** o gesto no `ACTION_UP` (única forma sem root). A janela nunca é removida; só perde/ganha toque via `FLAG_NOT_TOUCHABLE`, porque `TYPE_ACCESSIBILITY_OVERLAY` é *trusted overlay* e o toque injetado atravessa para o app de baixo.
+- Reprodução: gestos encadeados pelo `GestureResultCallback`, com timeout — nunca `sleep` fixo.
+- Coordenadas gravadas **normalizadas (0–1)** e convertidas para pixels na execução; a tela é recalculada na rotação.
+- Pinos são `FLAG_NOT_TOUCHABLE`, então nunca roubam toque do app de baixo.
+- Scripts são gravados em duas etapas (`.tmp` + rename) e JSON corrompido vai para `.bad` em vez de sumir.
 
 ## Documentação relacionada
 
-- [`docs/CONTINUIDADE.md`](docs/CONTINUIDADE.md) — estado do projeto, decisões e próximos passos.
+- [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) — fluxo de gravação, alternativas pesquisadas e decisões.
+- [`docs/CONTINUIDADE.md`](docs/CONTINUIDADE.md) — estado do projeto, histórico e próximos passos.
 - [`docs/TESTES.md`](docs/TESTES.md) — checklist de testes manuais no aparelho.
+- `.github/workflows/android.yml` — CI: compile + lint + APK de debug.
 - `apks/` e `tools/` — evidências e scripts da análise dos dois apps originais (fora do git por tamanho).

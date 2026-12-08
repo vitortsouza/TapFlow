@@ -1,6 +1,6 @@
 # TapFlow — documentação de continuidade
 
-> Última atualização: 07/12/2026 · versão instalada no aparelho: **1.0.0 (debug)** · fases M1–M5 concluídas.
+> Última atualização: 08/12/2026 · versão **1.1.0 (2)** · M1–M5 concluídas + revisão técnica completa.
 
 Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) consiga retomar o projeto sem reler o histórico da conversa.
 
@@ -10,11 +10,13 @@ Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) co
 
 Automatizador de toques por **acessibilidade** (sem root, offline, sem anúncios):
 
-- **Grava** taps, toques longos e swipes dentro de qualquer app, com timing real.
-- **Edita** os passos: reordenar, mudar atraso/duração/posição, inserir, duplicar, excluir, repetir com deslocamento.
+- **Grava** taps, toques longos e swipes dentro de qualquer app, com timing real e o caminho do swipe.
+- **Grava em dois modos:** *overlay* (captura + reenvio, funciona em qualquer app) e *sem overlay / por eventos* (latência zero, mas só enxerga views clicáveis).
+- **Edita** os passos: reordenar, mudar atraso/duração/posição, inserir, duplicar, excluir, repetir com deslocamento, **desfazer/refazer**.
 - **Reproduz** com loop, intervalo, velocidade, variação humana e "parar após N".
-- **Painel flutuante pequeno** (pílula 180×44 dp) com ▶/⏸, ⏹, olho (mostra/oculta cliques) e contador; colapsa em bolha.
-- **Pinos numerados** mostram onde cada clique vai acontecer.
+- **Painel flutuante** (pílula 252×48 dp) com ▶/⏸, ⏺, ⏹, olho e menu com a lista de gravações.
+- **Perfil por app:** script marcado com *rodar ao abrir* dispara quando o pacote alvo vem para a frente.
+- **Backup** de todos os scripts em um `.zip`.
 - **P2:** gatilho por texto/ID de botão/notificação, agendamento diário, gestos de 2 dedos.
 
 **Fora de escopo por decisão:** anúncios, contas, nuvem, live wallpaper, desbloqueio de tela por senha, cobrança.
@@ -39,13 +41,15 @@ Comandos:
 MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew compileDebugKotlin'
 # gerar APK
 MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew assembleDebug'
+# lint (aborta em erro)
+MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew lintDebug'
 # instalar
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 > Caminhos começando com `/` são convertidos pelo Git Bash: sempre use `MSYS2_ARG_CONV_EXCL='*'` na frente do `wsl.exe`.
 
-Aparelho de referência: Samsung **SM-S916B** (Galaxy S23+), Android 17 / API 37, 1080×2340, 450 dpi, serial `RQCW905T8LY`.
+Aparelho de referência: Samsung **SM-S916B** (Galaxy S23+), serial `RQCW905T8LY`, 1080×2340.
 
 ---
 
@@ -53,72 +57,65 @@ Aparelho de referência: Samsung **SM-S916B** (Galaxy S23+), Android 17 / API 37
 
 | Commit | Fase | Entrega |
 |---|---|---|
-| `85962a9` | **M1** | Projeto Gradle, `TapService` (acessibilidade + `dispatchGesture`), painel flutuante, teste de toque |
-| `6d2a975` | **M2** | Overlay de gravação com contagem 3-2-1, `Recorder` com timing real, salvar script, lista de scripts |
-| `1cfb1d2` | **M3** | `EditorActivity`: lista de passos, arrastar para reordenar, diálogo de edição, mini-mapa, pinos, gravar mais |
-| `b55caae` | **M4** | `SettingsActivity`, opções por script (loop/jitter/app alvo), atalhos na home, ações na notificação, importar/exportar, modo silencioso |
-| `4e98e6a` | **M5** | Gatilho por texto/ID/notificação, agendamento diário (`AlarmManager`), gestos de 2 dedos, repetir com deslocamento |
+| `85962a9` | **M1** | Projeto Gradle, `TapService`, painel flutuante, teste de toque |
+| `6d2a975` | **M2** | Overlay de gravação, `Recorder`, salvar script, lista |
+| `1cfb1d2` | **M3** | `EditorActivity`, mini-mapa, pinos, gravar mais |
+| `b55caae` | **M4** | Ajustes, opções por script, atalhos, notificação, import/export |
+| `4e98e6a` | **M5** | Gatilho, agendamento, 2 dedos, repetir com deslocamento |
+| `c5ecb43` | Revisão | Gravação sem deadlock, pass-through por `FLAG_NOT_TOUCHABLE`, swipe com trajetória |
+| `23d4189` | Revisão | Timeout de gesto, callback garantido, tela na rotação, sem probe de API oculta |
+| `893c42d` | Revisão | `RunActivity` não exportada, `allowBackup=false`, lint bloqueante |
+| `fb6d807` | Revisão | Escrita atômica, quarentena de JSON, cache, log assíncrono + crash handler |
+| `d34e4cb` | Revisão | Painel 48 dp, sliders sem I/O por pixel, diálogos, deslocamento de swipe, 3-2-1 |
+| `5845cd2` | Revisão | Gravação por eventos, perfil por app, backup zip, desfazer, diagnóstico |
+| `0e7ec26` | Revisão | Release com R8 + assinatura opcional, versão 1.1.0, CI, limpeza |
 
 ---
 
 ## 4. Arquitetura e pontos de atenção
 
-```
-core/Models.kt      Step / Script / Trigger / Schedule + JSON manual (org.json)
-data/ScriptRepo.kt  1 arquivo JSON por script em filesDir/scripts (sem banco)
-data/Settings.kt    SharedPreferences (painel, pinos, jitter, velocidade, silencioso)
-access/TapService   AccessibilityService; guarda screenW/H; dispatchPath/tap/swipe/dispatchTwoFingers
-access/Triggers     varre a árvore só quando há gatilho; throttle de 400 ms
-playback/Player     StateFlow<PlayState>; fila com pause, jitter, velocidade, repeat
-record/Recorder     MotionEvent → Step (delay medido do fim do passo anterior, piso 40 ms)
-overlay/Overlays    ponto único; painel, pinos, gravação, notificação
-overlay/PanelView   pílula desenhada em Canvas (sem XML), arrastável, colapsa
-overlay/PointOverlay pinos em um único Canvas, FLAG_NOT_TOUCHABLE
-overlay/RecordOverlay overlay full-screen que captura e reenvia o gesto
-receiver/*          ações da notificação, agendamento, reagendamento no boot
-ui/*                Main, Editor, Settings, Run (atalho), MiniMapView, AppPicker, Ui helpers
-```
+Detalhes em [`ARQUITETURA.md`](ARQUITETURA.md). Resumo das decisões que não devem ser desfeitas sem pensar:
 
-Decisões que não devem ser desfeitas sem pensar:
-
-1. **Gravação por overlay + reenvio** é a única forma sem root. Custo: ~50 ms de latência por toque durante a gravação.
-2. **Reprodução encadeada por callback** do gesto, não por `Thread.sleep`. Se trocar isso, o timing degrada.
-3. **Coordenadas normalizadas (0–1)** no JSON. Nunca salvar pixels.
-4. **Pinos `FLAG_NOT_TOUCHABLE`** — se remover, o overlay passa a engolir toques do usuário.
-5. **`TYPE_ACCESSIBILITY_OVERLAY`** quando o serviço está ligado; `TYPE_APPLICATION_OVERLAY` como fallback (aí exige a permissão "sobrepor").
-6. **UI programática** (sem XML/Compose) para manter o APK pequeno (~2,4 MB) e o build rápido.
-7. **Sem rede**: nenhuma dependência de internet, nenhum dado sai do aparelho.
+1. **A janela de captura nunca é removida** — só alterna `FLAG_NOT_TOUCHABLE`. Remover/readicionar recria o *input channel* e perde toques.
+2. **Cada gesto da gravação tem exatamente um callback** (token + watchdog de 1,5 s).
+3. **Reprodução encadeada por callback**, com `withTimeoutOrNull`; nunca `Thread.sleep`.
+4. **Coordenadas normalizadas (0–1)** no JSON. Nunca salvar pixels.
+5. **`TYPE_ACCESSIBILITY_OVERLAY`** é *trusted overlay*: por isso o toque injetado atravessa para o app de baixo mesmo no Android 12+.
+6. **Pinos `FLAG_NOT_TOUCHABLE`** — se remover, o overlay passa a engolir toques.
+7. **Escrita atômica** (`.tmp` + rename) e quarentena de JSON inválido.
+8. **Sem rede**: nenhuma dependência de internet, nenhum dado sai do aparelho.
 
 Limitações conhecidas:
 
-- `dispatchGesture` é serial: toque do usuário durante a execução cancela o gesto em curso.
-- Gestos de 2 dedos usam dois `StrokeDescription` simultâneos — funciona em muitos apps, mas não em todos; precisa de validação caso a caso.
-- Apps com `FLAG_SECURE` (bancos) podem bloquear a sobreposição; o app não detecta isso ainda.
-- Pinos não são redesenhados se a rotação mudar durante a execução.
+- `dispatchGesture` é serial: um toque do usuário durante a execução cancela o gesto em curso (o `Player` segue para o próximo passo e registra no log).
+- No modo *sem overlay* só entram Views clicáveis (nada de jogos/canvas).
+- Gestos de 2 dedos funcionam em muitos apps, mas não em todos.
+- Apps com `FLAG_SECURE` (bancos) podem bloquear a sobreposição.
+- O modo *touch exploration* (`TouchInteractionController`) **não** é usado: ligaria exploração por toque no aparelho inteiro (toque simples deixaria de clicar). Ver `docs/ARQUITETURA.md`.
+- `android:isAccessibilityTool` fica **ausente de propósito**: o app automatiza toques, não é ferramenta assistiva; o aviso de privacidade do Android 13+ é esperado.
 
 ---
 
 ## 5. Estado atual / o que falta
 
-Concluído e compilando: M1 a M5. APK instalado no SM-S916B.
+Concluído: M1–M5 + revisão técnica completa (bugs críticos, segurança, dados, UI, testes de build e release).
 
 Possíveis próximos passos (não implementados):
 
-- [ ] Detectar `FLAG_SECURE`/tela de sistema e avisar em vez de falhar em silêncio.
-- [ ] Recalcular pinos em mudança de orientação.
-- [ ] Reconhecimento de imagem em região (mais caro; provavelmente não vale).
-- [ ] Gravar 2 dedos nativamente (hoje o gesto de 2 dedos é criado no editor, não gravado).
-- [ ] Perfil por app: aplicar automaticamente um script ao abrir o app alvo.
-- [ ] Exportar todos os scripts em um único arquivo (backup).
-- [ ] Assinatura release + `versionCode` incremental antes de distribuir fora do debug.
-- [ ] Se for publicar na Play Store: a política restringe automação por acessibilidade — avaliar distribuição por sideload.
+- [ ] Rodar a bateria de `docs/TESTES.md` no aparelho após a 1.1.0 (inclui os testes novos de gravação por eventos e perfil por app).
+- [ ] Testes unitários de `Recorder`/`Models`/`Scheduler` com Robolectric (hoje não há; o cache offline do Gradle não tem as dependências).
+- [ ] `targetSdk 36` (exige instalar a plataforma 36 no SDK).
+- [ ] Recalcular pinos em mudança de orientação durante a execução.
+- [ ] Detectar `FLAG_SECURE` e avisar em vez de falhar em silêncio.
+- [ ] Exportar `.zip` também pela tela inicial (hoje só em Ajustes → Diagnóstico).
+- [ ] Preencher `keystore.properties` e publicar um release assinado (sideload; a Play Store restringe automação por acessibilidade).
 
 ---
 
 ## 6. Onde estão as evidências dos apps originais
 
 - `apks/<pacote>/base.apk` — APKs puxados do aparelho.
-- `apks/_unzipped/<pacote>/` — conteúdo descompactado (resources, DEX) usado na análise.
+- `apks/_unzipped/<pacote>/` — conteúdo descompactado usado na análise.
 - `tools/extract.sh`, `tools/analyze.sh` … `analyze4.sh` — scripts de extração/análise.
 
 Esses arquivos são grandes e estão no `.gitignore`; ficam só na máquina. Nada de código foi copiado deles — o TapFlow é implementação própria das mesmas capacidades.

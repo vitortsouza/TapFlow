@@ -1,4 +1,4 @@
-# TapFlow 1.0.0 — lista de testes no aparelho
+# TapFlow 1.1.0 — lista de testes no aparelho
 
 Aparelho: Samsung SM-S916B (Android 17). App instalado como **TapFlow** (`br.com.tapflow`).
 Marque cada item; os que falharem viram bug com o número do item.
@@ -117,6 +117,41 @@ Marque cada item; os que falharem viram bug com o número do item.
 70. Verificar em Ajustes do Android → Bateria → uso: o TapFlow não deve aparecer como grande consumidor quando parado.
 
 ---
+
+## 13. Gravação: pass-through e fila (regressão da 1.1.0)
+
+71. Gravar **um único toque** na calculadora → a calculadora registra o dígito **e** o contador sobe para 1 (o bug antigo travava a captura no primeiro toque).
+72. Gravar **10 toques rápidos** seguidos → contador = 10 e o app de baixo recebe os 10.
+73. Gravar um **swipe curvo** (arrastar em “S”) → abrir o editor e conferir que o caminho salvo é a curva (não uma reta).
+74. Durante a gravação, tocar em **Pausar** → tocar 2 vezes (nada deve ser gravado) → **Continuar** → tocar 1 vez → contador = 1.
+75. Começar a gravar, trocar de app no meio e continuar tocando → todos os toques entram no mesmo script.
+
+## 14. Gravação sem overlay (por eventos)
+
+76. Ajustes → **Gravar sem overlay (por eventos)** → gravar 3 toques em botões da calculadora → 3 passos salvos.
+77. No mesmo modo, tocar no meio de uma tela sem views clicáveis (ex.: área vazia/jogo) → nada é gravado (esperado); o log mostra a gravação ativa.
+78. Voltar o ajuste para o modo overlay e repetir o teste 71.
+
+## 15. Perfil por app (rodar ao abrir)
+
+79. Editor → **Configurar execução** → escolher **App alvo** + marcar **Rodar sozinho ao abrir o app alvo** → sair e abrir o app alvo → o script roda sozinho.
+80. O mesmo script **sem** app alvo definido (ou caixa desmarcada) → não roda ao trocar de app.
+81. Com um script rodando, abrir outro app → nenhum outro script é disparado no meio.
+
+## 16. Backup e desfazer
+
+82. Ajustes → Diagnóstico → **Exportar backup (.zip)** → escolher um local → excluir um script → tela inicial **⤓** → escolher o `.zip` → o script volta (mensagem “Backup restaurado: N script(s)”).
+83. Editor → excluir um passo → **⋮ → ↶ Desfazer** → o passo volta; **⋮ → ↷ Refazer** → some de novo.
+84. Fazer 3 alterações e desfazer 3 vezes → o estado volta ao inicial (limite de 20 níveis).
+
+## 17. Diagnóstico e robustez
+
+85. Ajustes → Diagnóstico mostra: **Serviço ✓**, tela em px, “Gestos: N · último ok/falhou em X ms”.
+86. **Testar toque no centro** → aviso “Toque enviado” e o toque acontece no centro da tela.
+87. Girar a tela para paisagem e rodar um script → os toques caem nos lugares certos (tamanho recalculado).
+88. Desligar a acessibilidade no meio de uma gravação → nenhum script parcial é salvo; o log registra “gravação cancelada sem salvar”.
+89. Fechar o painel (✕) → reabrir o app → o painel **não** volta sozinho (só em Ajustes → Mostrar painel).
+90. Corromper um arquivo em `files/scripts/*.json` (`adb shell run-as br.com.tapflow`), abrir o app → a lista abre normalmente, o script corrompido vira `.bad` e o log registra.
 
 ## Como reportar um problema
 
