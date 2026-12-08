@@ -42,6 +42,8 @@ class EditorActivity : Activity() {
     private lateinit var touchHelper: ItemTouchHelper
     private var pinsOn = false
     private var stepDialog: AlertDialog? = null
+    private val undoStack = ArrayDeque<String>()
+    private val redoStack = ArrayDeque<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,6 +128,7 @@ class EditorActivity : Activity() {
                 val from = viewHolder.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
                 if (from < 0 || to < 0 || from >= script.steps.size || to >= script.steps.size) return false
+                if (from != to) pushUndo()
                 val moved = script.steps.removeAt(from)
                 script.steps.add(to, moved)
                 adapter.notifyItemMoved(from, to)
@@ -204,23 +207,66 @@ class EditorActivity : Activity() {
     }
 
     private fun scriptMenu() {
-        val items = arrayOf("Configurar execução", "Compartilhar", "Exportar arquivo", "Duplicar", "Excluir")
+        val items = arrayOf(
+            "Configurar execução", "↶ Desfazer", "↷ Refazer",
+            "Compartilhar", "Exportar arquivo", "Duplicar", "Excluir"
+        )
         AlertDialog.Builder(this, Ui.dialogTheme())
             .setTitle(script.name)
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> execOptions()
-                    1 -> share()
-                    2 -> exportFile()
-                    3 -> {
+                    1 -> undo()
+                    2 -> redo()
+                    3 -> share()
+                    4 -> exportFile()
+                    5 -> {
                         val copy = repo.duplicate(script)
                         finish()
                         startActivity(intent.putExtra(EXTRA_ID, copy.id))
                     }
-                    4 -> confirmDelete()
+                    6 -> confirmDelete()
                 }
             }
             .show()
+    }
+
+    /** Guarda o estado atual (JSON) antes de uma alteração; mantém as 20 últimas. */
+    private fun pushUndo() {
+        val json = script.toJson().toString()
+        if (undoStack.lastOrNull() == json) return
+        undoStack.addLast(json)
+        while (undoStack.size > 20) undoStack.removeFirst()
+        redoStack.clear()
+    }
+
+    private fun undo() {
+        val previous = undoStack.removeLastOrNull()
+        if (previous == null) {
+            Overlays.toast(this, "Nada para desfazer")
+            return
+        }
+        redoStack.addLast(script.toJson().toString())
+        restore(previous)
+    }
+
+    private fun redo() {
+        val next = redoStack.removeLastOrNull()
+        if (next == null) {
+            Overlays.toast(this, "Nada para refazer")
+            return
+        }
+        undoStack.addLast(script.toJson().toString())
+        restore(next)
+    }
+
+    private fun restore(json: String) {
+        val restored = runCatching { Script.fromJson(org.json.JSONObject(json)) }.getOrNull() ?: return
+        restored.id = script.id
+        script = restored
+        repo.save(script)
+        adapter.notifyDataSetChanged()
+        updateHeader()
     }
 
     private fun share() {
@@ -294,6 +340,14 @@ class EditorActivity : Activity() {
         }
         col.addView(targetBtn, Ui.matchWrap())
         col.addView(Ui.spacer(ctx, 8f))
+        val autoRunBox = android.widget.CheckBox(ctx).apply {
+            text = "Rodar sozinho ao abrir o app alvo"
+            isChecked = script.autoRun
+            setTextColor(Ui.FG)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+        }
+        col.addView(autoRunBox, Ui.matchWrap())
+        col.addView(Ui.spacer(ctx, 8f))
         col.addView(Ui.btn(ctx, triggerLabel()) { triggerDialog() }, Ui.matchWrap())
         col.addView(Ui.spacer(ctx, 8f))
         col.addView(Ui.btn(ctx, scheduleLabel()) { scheduleDialog() }, Ui.matchWrap())
@@ -308,6 +362,7 @@ class EditorActivity : Activity() {
                 script.repeat = repeatField.text.toString().toIntOrNull()?.coerceIn(0, 100000) ?: script.repeat
                 script.jitterTimePct = jitterField.text.toString().toIntOrNull()?.coerceIn(0, 40) ?: script.jitterTimePct
                 script.jitterPosPx = jitterPosField.text.toString().toIntOrNull()?.coerceIn(0, 40) ?: script.jitterPosPx
+                script.autoRun = autoRunBox.isChecked
                 repo.save(script)
                 updateHeader()
             }
@@ -463,6 +518,7 @@ class EditorActivity : Activity() {
             .setTitle("Repetir com deslocamento")
             .setView(col)
             .setPositiveButton("Criar") { _, _ ->
+                pushUndo()
                 val count = (countField.text.toString().toIntOrNull() ?: 3).coerceIn(1, 20)
                 val dx = (dxField.text.toString().toFloatOrNull() ?: 10f) / 100f
                 val dy = (dyField.text.toString().toFloatOrNull() ?: 0f) / 100f
@@ -527,6 +583,7 @@ class EditorActivity : Activity() {
         }
         Overlays.startRecording { rec ->
             runOnUiThread {
+                pushUndo()
                 script.steps.addAll(rec.steps)
                 repo.save(script)
                 adapter.notifyDataSetChanged()
@@ -539,6 +596,7 @@ class EditorActivity : Activity() {
     }
 
     private fun addStep() {
+        pushUndo()
         val items = arrayOf("Toque no centro", "Toque longo no centro", "Deslizar", "Deslizar 2 dedos", "Espera")
         AlertDialog.Builder(this, Ui.dialogTheme())
             .setTitle("Novo passo")
@@ -616,6 +674,7 @@ class EditorActivity : Activity() {
         )
         types.forEach { (type, label) ->
             typeRow.addView(chip(label, step.type == type) {
+                pushUndo()
                 step.type = type
                 if (type == StepType.LONG_PRESS && step.holdMs < 400) step.holdMs = 800
                 if (type == StepType.SWIPE && step.durationMs < 80) step.durationMs = 240
@@ -675,6 +734,7 @@ class EditorActivity : Activity() {
         stepDialog = dialog
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                pushUndo()
                 step.delayMs = delayField.text.toString().toLongOrNull()?.coerceIn(0L, 60000L) ?: step.delayMs
                 durationField?.let { f ->
                     val v = f.text.toString().toLongOrNull()
@@ -783,12 +843,14 @@ class EditorActivity : Activity() {
                     when (which) {
                         0 -> showStepDialog(i)
                         1 -> {
+                            pushUndo()
                             script.steps.add(i + 1, script.steps[i].copyDeep())
                             repo.save(script)
                             notifyItemInserted(i + 1)
                             updateHeader()
                         }
                         2 -> {
+                            pushUndo()
                             script.steps.removeAt(i)
                             repo.save(script)
                             notifyItemRemoved(i)

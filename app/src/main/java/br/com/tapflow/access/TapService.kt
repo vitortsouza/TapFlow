@@ -44,6 +44,7 @@ class TapService : AccessibilityService() {
         Player.attach(this)
         Overlays.attach(this)
         Triggers.attach(this)
+        AppWatcher.attach(this)
         TapLog.i("A11y", "serviço conectado · tela ${screenW}x$screenH")
     }
 
@@ -55,6 +56,8 @@ class TapService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         Triggers.onEvent(event)
+        AppWatcher.onEvent(event)
+        br.com.tapflow.overlay.RecordBridge.onEvent(event)
     }
 
     override fun onInterrupt() = Unit
@@ -74,6 +77,7 @@ class TapService : AccessibilityService() {
             Player.detach()
             Overlays.detach()
             Triggers.detach()
+            AppWatcher.detach()
             instance = null
             TapLog.i("A11y", "serviço desconectado")
         }

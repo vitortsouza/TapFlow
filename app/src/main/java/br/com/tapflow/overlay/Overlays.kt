@@ -114,10 +114,14 @@ object Overlays {
             record?.finish()
             record = null
             if (panelShown) hidePanel()
-            record = RecordOverlay(svc) { script ->
-                if (Settings(svc).panelEnabled) showPanel()
-                onSaved(script)
-            }
+            record = RecordOverlay(
+                svc,
+                onSaved = { script ->
+                    if (Settings(svc).panelEnabled) showPanel()
+                    onSaved(script)
+                },
+                captureTouches = !Settings(svc).eventRecording
+            )
             record?.show()
         }
     }

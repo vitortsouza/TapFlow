@@ -60,4 +60,12 @@ class Settings(ctx: Context) {
     var speedPct: Int
         get() = p.getInt("speedPct", 100)
         set(v) = p.edit().putInt("speedPct", v.coerceIn(25, 300)).apply()
+
+    /**
+     * Gravação sem camada de captura: o app de baixo recebe o toque nativamente e a
+     * posição vem do evento de acessibilidade (só enxerga Views clicáveis).
+     */
+    var eventRecording: Boolean
+        get() = p.getBoolean("eventRecording", false)
+        set(v) = p.edit().putBoolean("eventRecording", v).apply()
 }

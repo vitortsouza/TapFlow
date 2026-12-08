@@ -132,11 +132,43 @@ class SettingsActivity : Activity() {
         execCard.addView(checkBox("Mostrar notificação durante execução", settings.showNotification) { on ->
             settings.showNotification = on
         })
+        execCard.addView(Ui.spacer(this, 6f))
+        execCard.addView(checkBox("Gravar sem overlay (por eventos)", settings.eventRecording) { on ->
+            settings.eventRecording = on
+        })
+        execCard.addView(Ui.tv(this,
+            "Sem overlay o app de baixo responde nativamente, mas só toques em botões/views clicáveis são gravados (não serve para jogos/canvas).",
+            11f, Ui.MUTED))
         root.addView(execCard, Ui.matchWrap())
         root.addView(Ui.spacer(this, 12f))
 
         // diagnóstico / log
         val diagCard = Ui.card(this, Ui.tv(this, "Diagnóstico", 15f, Ui.FG, true))
+        diagCard.addView(Ui.spacer(this, 8f))
+        val svc = TapService.instance
+        diagCard.addView(statusLine("Serviço", svc != null))
+        if (svc != null) {
+            diagCard.addView(Ui.tv(this, "Tela: ${svc.screenW} × ${svc.screenH} px", 12f, Ui.MUTED))
+            diagCard.addView(Ui.tv(this,
+                "Gestos: ${svc.gestureCount} · último ${if (svc.lastGestureOk) "ok" else "falhou"} em ${svc.lastGestureMs} ms",
+                12f, Ui.MUTED))
+            diagCard.addView(Ui.spacer(this, 8f))
+            diagCard.addView(Ui.btn(this, "Testar toque no centro") {
+                svc.readScreenSize()
+                svc.tap(svc.screenW / 2f, svc.screenH / 2f, 40) { ok ->
+                    Overlays.toast(svc, if (ok) "Toque enviado" else "Toque recusado")
+                }
+            })
+        }
+        diagCard.addView(Ui.spacer(this, 8f))
+        diagCard.addView(Ui.btn(this, "Exportar backup (.zip)") {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/zip"
+                putExtra(Intent.EXTRA_TITLE, "tapflow-backup.zip")
+            }
+            runCatching { startActivityForResult(intent, 901) }
+        })
         diagCard.addView(Ui.spacer(this, 8f))
         diagCard.addView(Ui.tv(this, "Log salvo em: ${TapLog.path(this)}", 11f, Ui.MUTED))
         diagCard.addView(Ui.spacer(this, 8f))
@@ -162,6 +194,13 @@ class SettingsActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 901 && resultCode == RESULT_OK && data?.data != null) {
+            runCatching {
+                val bytes = br.com.tapflow.data.Backup.exportZip(this, br.com.tapflow.data.ScriptRepo(this).list())
+                contentResolver.openOutputStream(data.data!!)?.use { it.write(bytes) }
+                Overlays.toast(this, "Backup com ${br.com.tapflow.data.ScriptRepo(this).list().size} script(s)")
+            }.onFailure { Overlays.toast(this, "Falha ao exportar backup") }
+        }
         if (requestCode == 900 && resultCode == RESULT_OK && data?.data != null) {
             runCatching {
                 contentResolver.openOutputStream(data.data!!)?.use { out ->

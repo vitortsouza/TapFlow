@@ -78,16 +78,22 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 800 && resultCode == RESULT_OK && data?.data != null) {
-            val text = runCatching {
-                contentResolver.openInputStream(data.data!!)?.bufferedReader()?.use { it.readText() }
+            val bytes = runCatching {
+                contentResolver.openInputStream(data.data!!)?.use { it.readBytes() }
             }.getOrNull()
-            val script = text?.let { repo.importText(it) }
-            if (script != null) {
-                Overlays.toast(this, "Importado: ${script.name}")
-                build()
-            } else {
-                Overlays.toast(this, "Arquivo inválido")
+            if (bytes == null) {
+                Overlays.toast(this, "Não foi possível ler o arquivo")
+                return
             }
+            // .zip = backup de todos os scripts; .json = um script só
+            if (br.com.tapflow.data.Backup.isZip(bytes)) {
+                val n = br.com.tapflow.data.Backup.importZip(this, bytes)
+                Overlays.toast(this, if (n > 0) "Backup restaurado: $n script(s)" else "Backup sem scripts")
+            } else {
+                val script = repo.importText(bytes.toString(Charsets.UTF_8))
+                Overlays.toast(this, if (script != null) "Importado: ${script.name}" else "Arquivo inválido")
+            }
+            build()
         }
     }
 

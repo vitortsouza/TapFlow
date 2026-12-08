@@ -127,6 +127,8 @@ data class Script(
     var repeat: Int = 1,
     var jitterTimePct: Int = 0,
     var jitterPosPx: Int = 0,
+    /** Roda sozinho quando o app alvo (targetPackage) vem para a frente. */
+    var autoRun: Boolean = false,
     var recW: Int = 1080,
     var recH: Int = 2340,
     var steps: MutableList<Step> = mutableListOf(),
@@ -162,6 +164,7 @@ data class Script(
         put("repeat", repeat)
         put("jitterTimePct", jitterTimePct)
         put("jitterPosPx", jitterPosPx)
+        put("autoRun", autoRun)
         put("recW", recW)
         put("recH", recH)
         put("createdAt", createdAt)
@@ -185,6 +188,7 @@ data class Script(
             if (o.optInt("version", 1) < 2 && s.repeat == 0) s.repeat = 1
             s.jitterTimePct = o.optInt("jitterTimePct", 0)
             s.jitterPosPx = o.optInt("jitterPosPx", 0)
+            s.autoRun = o.optBoolean("autoRun", false)
             s.recW = o.optInt("recW", 1080)
             s.recH = o.optInt("recH", 2340)
             s.createdAt = o.optLong("createdAt", System.currentTimeMillis())

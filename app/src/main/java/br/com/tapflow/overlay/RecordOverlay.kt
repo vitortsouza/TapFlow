@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import br.com.tapflow.access.TapService
 import br.com.tapflow.core.Script
 import br.com.tapflow.data.ScriptRepo
@@ -38,7 +39,12 @@ import kotlin.math.hypot
  * Cada gesto tem exatamente um callback de conclusão (callback do sistema ou watchdog),
  * garantido pelo token, então a fila nunca trava.
  */
-class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -> Unit) {
+class RecordOverlay(
+    private val svc: TapService,
+    private val onSaved: (Script) -> Unit,
+    /** true = overlay captura o gesto e reenvia; false = grava pelos eventos de acessibilidade. */
+    private val captureTouches: Boolean = true
+) {
 
     private val ctx: Context = svc
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -64,18 +70,27 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
 
     fun show() {
         TapLog.init(svc)
-        if (capture != null) return
-        val c = CaptureView()
-        val cp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            Overlays.overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        if (bar != null) return
+
+        if (captureTouches) {
+            val c = CaptureView()
+            val cp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                Overlays.overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.START }
+            if (!runCatching { wm.addView(c, cp) }.isSuccess) {
+                Overlays.toast(svc, "Não foi possível iniciar a gravação")
+                return
+            }
+            capture = c
+            captureLp = cp
+        }
 
         val b = BarView()
         val bp = WindowManager.LayoutParams(
@@ -87,19 +102,17 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = dp(60f)
         }
-
-        val ok = runCatching {
-            wm.addView(c, cp)
-            wm.addView(b, bp)
-        }.isSuccess
-        if (!ok) {
+        if (!runCatching { wm.addView(b, bp) }.isSuccess) {
+            release()
             Overlays.toast(svc, "Não foi possível iniciar a gravação")
             return
         }
-        capture = c
-        captureLp = cp
         bar = b
-        TapLog.i("Record", "gravação aberta · tela ${svc.screenW}x${svc.screenH}")
+        if (!captureTouches) RecordBridge.set(this)
+        TapLog.i(
+            "Record",
+            "gravação aberta (${if (captureTouches) "overlay" else "eventos"}) · tela ${svc.screenW}x${svc.screenH}"
+        )
         countdown()
     }
 
@@ -109,6 +122,7 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
         capturing = false
         pending.clear()
         main.removeCallbacksAndMessages(null)
+        RecordBridge.clear(this)
         release()
         val steps = recorder.snapshot()
         TapLog.i("Record", "gravação finalizada · ${steps.size} passos")
@@ -135,8 +149,33 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
         capturing = false
         pending.clear()
         main.removeCallbacksAndMessages(null)
+        RecordBridge.clear(this)
         release()
         TapLog.i("Record", "gravação cancelada sem salvar")
+    }
+
+    /**
+     * Modo "por eventos": sem camada de captura, o toque do usuário chega ao app de
+     * baixo nativamente e a posição vem dos limites do nó clicado.
+     */
+    fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (finished || !capturing || paused || captureTouches) return
+        val type = event?.eventType ?: return
+        if (type != AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            type != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+        ) return
+        if (event.packageName?.toString() == svc.packageName) return
+        val node = event.source ?: return
+        val rect = android.graphics.Rect()
+        runCatching { node.getBoundsInScreen(rect) }
+        runCatching { node.recycle() }
+        if (rect.width() <= 0 || rect.height() <= 0) return
+        val long = type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+        val hold = if (long) 600L else 40L
+        val at = event.eventTime
+        recorder.tap(rect.centerX().toFloat(), rect.centerY().toFloat(), hold, at, at + hold)
+        bar?.render(BarState(true, recorder.count, "●", "Gravando (eventos)", false))
+        TapLog.d("Record", "toque por evento em ${rect.centerX()},${rect.centerY()}")
     }
 
     private fun countdown() {
