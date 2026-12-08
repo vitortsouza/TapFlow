@@ -54,8 +54,8 @@ object Triggers {
                     hasText(svc, trigger.value) ||
                     (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED &&
                         eventText.contains(trigger.value, ignoreCase = true))
-                "viewId" -> hasViewId(svc, trigger.value) && pkg == trigger.packageName ||
-                    hasViewId(svc, trigger.value)
+                // a restrição por pacote já foi aplicada acima; não misturar && e ||
+                "viewId" -> hasViewId(svc, trigger.value)
                 "notification" -> eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED &&
                     eventText.contains(trigger.value, ignoreCase = true)
                 else -> false

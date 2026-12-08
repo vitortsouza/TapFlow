@@ -39,6 +39,7 @@ class TapService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         TapLog.init(this)
+        TapLog.installCrashHandler(this)
         readScreenSize()
         Player.attach(this)
         Overlays.attach(this)

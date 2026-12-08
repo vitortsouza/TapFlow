@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         br.com.tapflow.data.TapLog.init(this)
+        br.com.tapflow.data.TapLog.installCrashHandler(this)
         br.com.tapflow.data.TapLog.i("App", "MainActivity onCreate")
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 10)

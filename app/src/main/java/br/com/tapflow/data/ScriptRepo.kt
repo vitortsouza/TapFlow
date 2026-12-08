@@ -7,33 +7,53 @@ import java.io.File
 
 /**
  * Armazenamento simples: um arquivo JSON por script em filesDir/scripts.
- * Sem banco de dados, sem rede, sem permissões extras.
+ *
+ * Gravação em duas etapas (`.tmp` e depois rename) para uma queda no meio da escrita
+ * não destruir o script, e arquivos ilegíveis são isolados em `.bad` em vez de
+ * desaparecerem em silêncio. A lista fica em memória e é invalidada a cada escrita.
  */
 class ScriptRepo(private val ctx: Context) {
 
     private val dir: File
-        get() = File(ctx.filesDir, "scripts").apply { if (!exists()) mkdirs() }
+        get() = File(ctx.applicationContext.filesDir, "scripts").apply { if (!exists()) mkdirs() }
 
     fun list(): List<Script> {
+        cache?.let { return it }
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
-        return files.mapNotNull { f ->
-            runCatching { Script.fromJson(JSONObject(f.readText())) }.getOrNull()
-        }.sortedByDescending { it.updatedAt }
+        val loaded = files.mapNotNull { f -> readFile(f) }.sortedByDescending { it.updatedAt }
+        cache = loaded
+        return loaded
     }
 
-    fun get(id: String): Script? = runCatching {
+    fun get(id: String): Script? {
+        cache?.firstOrNull { it.id == id }?.let { return it }
         val f = File(dir, "$id.json")
-        if (f.exists()) Script.fromJson(JSONObject(f.readText())) else null
-    }.getOrNull()
+        return if (f.exists()) readFile(f) else null
+    }
 
     fun save(script: Script): Script {
         script.updatedAt = System.currentTimeMillis()
-        File(dir, "${script.id}.json").writeText(script.toJson().toString())
+        val target = File(dir, "${script.id}.json")
+        val tmp = File(dir, "${script.id}.json.tmp")
+        val text = script.toJson().toString()
+        runCatching {
+            tmp.writeText(text)
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                target.writeText(text)
+                tmp.delete()
+            }
+        }.onFailure {
+            TapLog.e("Repo", "falha ao salvar ${script.id}", it)
+        }
+        invalidate(script.id)
         return script
     }
 
     fun delete(id: String) {
-        File(dir, "$id.json").delete()
+        val ok = File(dir, "$id.json").delete()
+        if (!ok) TapLog.d("Repo", "arquivo não removido: $id")
+        invalidate(id)
     }
 
     fun duplicate(script: Script): Script {
@@ -52,7 +72,7 @@ class ScriptRepo(private val ctx: Context) {
         s.id = java.util.UUID.randomUUID().toString()
         s.createdAt = System.currentTimeMillis()
         save(s)
-    }.getOrNull()
+    }.onFailure { TapLog.e("Repo", "import inválido", it) }.getOrNull()
 
     fun toFile(script: Script, target: File): File {
         target.writeText(exportText(script))
@@ -66,7 +86,37 @@ class ScriptRepo(private val ctx: Context) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("lastScriptId", id).apply()
     }
 
+    /** Força a releitura do disco (usado pelo diagnóstico e depois de restaurar backup). */
+    fun invalidateAll() {
+        cache = null
+    }
+
+    private fun invalidate(id: String) {
+        cache = null
+        lastPlayedId()?.let { last ->
+            if (last == id && !File(dir, "$id.json").exists()) {
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .remove("lastScriptId").apply()
+            }
+        }
+    }
+
+    /** Lê um script; arquivo corrompido vai para `.bad` com log em vez de sumir. */
+    private fun readFile(f: File): Script? = runCatching {
+        Script.fromJson(JSONObject(f.readText()))
+    }.onFailure { t ->
+        TapLog.e("Repo", "JSON inválido isolado: ${f.name}", t)
+        runCatching {
+            val bad = File(f.parentFile, "${f.nameWithoutExtension}.bad")
+            if (bad.exists()) bad.delete()
+            f.renameTo(bad)
+        }
+    }.getOrNull()
+
     companion object {
         private const val PREFS = "tapflow_state"
+
+        @Volatile
+        private var cache: List<Script>? = null
     }
 }
