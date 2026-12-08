@@ -68,6 +68,12 @@ class RecordOverlay(
     private val pending = ArrayDeque<RecJob>()
     private var relayToken = 0
 
+    /** Origem do gesto que está sendo reenviado (para reconhecer o eco). */
+    private var relayX = 0f
+    private var relayY = 0f
+    /** Até quando um toque no mesmo ponto pode ser o eco do gesto reenviado. */
+    private var relayEchoUntil = 0L
+
     fun show() {
         TapLog.init(svc)
         if (bar != null) return
@@ -271,6 +277,12 @@ class RecordOverlay(
             is RecJob.Tap -> job.holdMs.coerceIn(30L, 5000L)
             is RecJob.Swipe -> job.durationMs.coerceIn(40L, 5000L)
         }
+        val start = when (job) {
+            is RecJob.Tap -> job.px to job.py
+            is RecJob.Swipe -> job.points.first().first to job.points.first().second
+        }
+        relayX = start.first
+        relayY = start.second
         setTouchable(false)
         val token = ++relayToken
         var delivered = false
@@ -284,7 +296,24 @@ class RecordOverlay(
             }
         }
         main.postDelayed({ done(false) }, dur + RELAY_TIMEOUT_MS)
-        main.postDelayed({ replay(job, dur, done) }, RELAY_GAP_MS)
+        // O window manager só aplica o novo "não recebe toque" no próximo ciclo de
+        // entrada; injetar antes disso fazia o gesto voltar para esta camada e ser
+        // gravado de novo (cada toque virava dois passos). Espera dois frames.
+        afterFrames(RELAY_FRAMES) {
+            if (finished || token != relayToken) return@afterFrames
+            relayEchoUntil = SystemClock.uptimeMillis() + dur + ECHO_GRACE_MS
+            replay(job, dur, done)
+        }
+    }
+
+    /** Executa [action] depois de [frames] quadros desenhados (ou já, sem a camada). */
+    private fun afterFrames(frames: Int, action: () -> Unit) {
+        val v = capture
+        if (v == null || frames <= 0 || !v.isAttachedToWindow) {
+            action()
+            return
+        }
+        v.postOnAnimation { afterFrames(frames - 1, action) }
     }
 
     private fun replay(job: RecJob, durationMs: Long, onDone: (Boolean) -> Unit) {
@@ -310,9 +339,28 @@ class RecordOverlay(
         private val points = mutableListOf<Pair<Float, Float>>()
         private val slop = 10f * density
         private val sampleSlop = 6f * density
+        private var swallowingEcho = false
+
+        /** Toque que chega no ponto de origem do gesto reenviado logo após injetá-lo. */
+        private fun isOwnInjection(event: MotionEvent): Boolean {
+            if (SystemClock.uptimeMillis() > relayEchoUntil) return false
+            return hypot(event.rawX - relayX, event.rawY - relayY) <= ECHO_SLOP_DP * density
+        }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            // gesto injetado não chega aqui: a camada está NOT_TOUCHABLE durante o envio
+            // gesto injetado não chega aqui: a camada está NOT_TOUCHABLE durante o envio.
+            // Se ainda assim chegar (corrida com o window manager), ele é descartado.
+            if (swallowingEcho) {
+                if (event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                ) swallowingEcho = false
+                return true
+            }
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && isOwnInjection(event)) {
+                swallowingEcho = true
+                TapLog.d("Record", "eco do gesto reenviado descartado")
+                return true
+            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
@@ -455,8 +503,12 @@ class RecordOverlay(
     }
 
     companion object {
-        /** Espera um frame para o sistema aplicar o novo layout antes de injetar o gesto. */
-        private const val RELAY_GAP_MS = 16L
+        /** Quadros que o window manager leva para aplicar o "não recebe toque". */
+        private const val RELAY_FRAMES = 2
+        /** Janela em que um toque no ponto injetado é tratado como eco. */
+        private const val ECHO_GRACE_MS = 80L
+        /** Tolerância (dp) para reconhecer o eco do próprio gesto. */
+        private const val ECHO_SLOP_DP = 3f
         /** Se o sistema não chamar o callback do gesto, a fila é liberada. */
         private const val RELAY_TIMEOUT_MS = 1500L
     }

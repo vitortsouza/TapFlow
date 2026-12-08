@@ -118,7 +118,7 @@ Marque cada item; os que falharem viram bug com o número do item.
 
 ---
 
-## 13. Gravação: pass-through e fila (regressão da 1.1.0)
+## 13. Gravação: pass-through e fila (regressão da 1.1.0 / 1.1.1)
 
 71. Gravar **um único toque** na calculadora → a calculadora registra o dígito **e** o contador sobe para 1 (o bug antigo travava a captura no primeiro toque).
 72. Gravar **10 toques rápidos** seguidos → contador = 10 e o app de baixo recebe os 10.
@@ -152,6 +152,13 @@ Marque cada item; os que falharem viram bug com o número do item.
 88. Desligar a acessibilidade no meio de uma gravação → nenhum script parcial é salvo; o log registra “gravação cancelada sem salvar”.
 89. Fechar o painel (✕) → reabrir o app → o painel **não** volta sozinho (só em Ajustes → Mostrar painel).
 90. Corromper um arquivo em `files/scripts/*.json` (`adb shell run-as br.com.tapflow`), abrir o app → a lista abre normalmente, o script corrompido vira `.bad` e o log registra.
+
+## 18. Gravação sem duplicar (regressão da 1.1.1)
+
+91. Gravar **um único toque** no meio da tela → contador = 1 e o editor mostra **1 passo** (o bug da 1.1.0 gravava o eco do gesto reenviado: cada toque virava 2).
+92. Gravar 1 toque + 1 swipe → contador = 2 e o editor mostra 2 passos, com as coordenadas dos pares **diferentes** entre si.
+93. Gravar 5 toques em botões diferentes → contador = 5, o app de baixo recebe os 5 e nenhum passo aparece repetido.
+94. Se aparecer duplicação, o log (`files/logs/tapflow.log`) mostra `eco do gesto reenviado descartado` — se aparecer muito, o campo `RELAY_FRAMES` em `RecordOverlay.kt` pode ir para 3.
 
 ## Como reportar um problema
 
