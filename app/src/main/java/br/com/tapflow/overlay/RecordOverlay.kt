@@ -30,12 +30,16 @@ import kotlin.math.hypot
  *
  * A camada de captura (tela cheia) recebe o gesto do usuário e o REENVIA ao app de
  * baixo com `dispatchGesture`. Para o toque injetado não cair na própria camada, ela
- * fica apenas com `FLAG_NOT_TOUCHABLE` durante o envio — a janela NUNCA é removida.
+ * fica com `FLAG_NOT_TOUCHABLE` durante o envio — a janela NUNCA é removida (remover
+ * recriava o input channel e perdia os toques que caíam no intervalo).
  *
- * Remover/readicionar a view recriava o input channel e perdia os toques que caíam no
- * intervalo (era a causa do "tenho que tocar 10 vezes"). Como `TYPE_ACCESSIBILITY_OVERLAY`
- * é um *trusted overlay* no sistema, o toque atravessa a camada sem o bloqueio de
- * "untrusted touch" do Android 12+.
+ * O `updateViewLayout` que tira o toque da camada NÃO vale na hora: o window manager
+ * aplica o novo flag alguns milissegundos depois. Nesse meio-tempo o gesto injetado
+ * volta para esta camada (é o eco que já apareceu como passo duplicado) e o app de
+ * baixo não recebe nada — era a causa do "app por trás não reconhece os toques".
+ * Por isso o reenvio é adaptativo: se o eco chega, o gesto é injetado de novo depois
+ * de uma espera maior, até [RELAY_MAX_ATTEMPTS] tentativas. Quando a camada já está
+ * `NOT_TOUCHABLE`, não há eco e o gesto seguiu para o app.
  *
  * Cada gesto tem exatamente um callback de conclusão (callback do sistema ou watchdog),
  * garantido pelo token, então a fila nunca trava.
@@ -74,6 +78,10 @@ class RecordOverlay(
     private var relayY = 0f
     /** Até quando um toque no mesmo ponto pode ser o eco do gesto reenviado. */
     private var relayEchoUntil = 0L
+    /** Tentativa atual de reenvio do gesto (0 = a primeira). */
+    private var relayAttempt = 0
+    /** O último gesto injetado voltou para esta camada em vez de ir ao app de baixo. */
+    private var relayAbsorbed = false
     /** Último app que veio para a frente durante a gravação (vira o app alvo). */
     private var foregroundPkg = ""
 
@@ -283,15 +291,15 @@ class RecordOverlay(
     private fun dp(v: Float): Int = (v * density).toInt()
 
     /**
-     * Reenvia o gesto mantendo a camada **tocável**.
+     * Reenvia o gesto ao app de baixo.
      *
-     * É isso que faz o toque injetado atravessar para o app de baixo: o overlay de
-     * acessibilidade é *trusted* e o gesto chega aos dois. Quando a camada virava
-     * `FLAG_NOT_TOUCHABLE` antes de injetar, o app de baixo parava de receber o toque
-     * (regressão da 1.1.1). O gesto que volta para cá é descartado pelo filtro de eco,
-     * então ele não vira um segundo passo.
+     * A camada vira `FLAG_NOT_TOUCHABLE` antes da injeção para o gesto não cair nela, mas
+     * o sistema aplica o flag com atraso. Se o gesto voltar para cá (eco), ele não chegou
+     * no app: o mesmo gesto é injetado de novo depois de uma espera maior. O eco nunca é
+     * gravado como passo e, como um toque só é entregue a uma janela, repetir a injeção
+     * não duplica a ação no app.
      *
-     * O callback passa por um token: só o primeiro disparo (sistema ou watchdog)
+     * O callback passa por token + tentativa: só o disparo atual (sistema ou watchdog)
      * libera a fila.
      */
     private fun processQueue() {
@@ -309,23 +317,52 @@ class RecordOverlay(
         relayX = start.first
         relayY = start.second
         val token = ++relayToken
+        relayAttempt = 0
+        relayAbsorbed = false
+        setTouchable(false)
+
         var delivered = false
-        val done: (Boolean) -> Unit = { ok ->
-            if (!delivered && token == relayToken) {
-                delivered = true
-                busy = false
-                TapLog.d("Record", "gesto reenviado ok=$ok · fila=${pending.size}")
-                processQueue()
+        lateinit var done: (Boolean, Int) -> Unit
+        done = { ok, attempt ->
+            if (!delivered && !finished && token == relayToken && attempt == relayAttempt) {
+                if (relayAbsorbed && relayAttempt < RELAY_MAX_ATTEMPTS) {
+                    relayAbsorbed = false
+                    relayAttempt++
+                    TapLog.d("Record", "gesto voltou para a camada · reenviando (${relayAttempt + 1}ª tentativa)")
+                    scheduleInject(job, dur, done)
+                } else {
+                    delivered = true
+                    busy = false
+                    setTouchable(!paused && capturing)
+                    val verdict = if (relayAbsorbed) "não chegou no app" else "entregue"
+                    TapLog.d(
+                        "Record",
+                        "gesto reenviado ok=$ok · $verdict · tentativas=${relayAttempt + 1} · fila=${pending.size}"
+                    )
+                    processQueue()
+                }
             }
         }
-        main.postDelayed({ done(false) }, dur + RELAY_TIMEOUT_MS)
-        // Um ciclo de entrada depois do ACTION_UP: o gesto do usuário já terminou e o
-        // injetado não se mistura com ele.
+        scheduleInject(job, dur, done)
+    }
+
+    /**
+     * Injeta o gesto depois do intervalo desta tentativa e arma o watchdog dela.
+     * A primeira tentativa sai um ciclo de entrada depois do `ACTION_UP`; as seguintes
+     * esperam mais, porque o eco significa que o window manager ainda não havia aplicado
+     * o `FLAG_NOT_TOUCHABLE`.
+     */
+    private fun scheduleInject(job: RecJob, durationMs: Long, done: (Boolean, Int) -> Unit) {
+        val token = relayToken
+        val attempt = relayAttempt
+        main.postDelayed({ done(false, attempt) }, durationMs + RELAY_TIMEOUT_MS)
+        val wait = if (attempt == 0) RELAY_GAP_MS else RELAY_RETRY_MS
         main.postDelayed({
-            if (finished || token != relayToken) return@postDelayed
-            relayEchoUntil = SystemClock.uptimeMillis() + ECHO_WINDOW_MS
-            replay(job, dur, done)
-        }, RELAY_GAP_MS)
+            if (finished || token != relayToken || attempt != relayAttempt) return@postDelayed
+            relayAbsorbed = false
+            relayEchoUntil = SystemClock.uptimeMillis() + durationMs + ECHO_WINDOW_MS
+            replay(job, durationMs) { ok -> done(ok, attempt) }
+        }, wait)
     }
 
     private fun replay(job: RecJob, durationMs: Long, onDone: (Boolean) -> Unit) {
@@ -370,7 +407,10 @@ class RecordOverlay(
             }
             if (event.actionMasked == MotionEvent.ACTION_DOWN && isOwnInjection(event)) {
                 swallowingEcho = true
-                TapLog.d("Record", "eco do gesto reenviado descartado")
+                // O gesto injetado caiu aqui: a camada ainda estava tocável quando o
+                // sistema o entregou, então ele NÃO chegou ao app de baixo.
+                relayAbsorbed = true
+                TapLog.d("Record", "eco do gesto reenviado descartado (camada ainda tocável)")
                 return true
             }
             when (event.actionMasked) {
@@ -517,6 +557,10 @@ class RecordOverlay(
     companion object {
         /** Intervalo entre o fim do toque do usuário e a injeção do gesto. */
         private const val RELAY_GAP_MS = 16L
+        /** Espera antes de reinjetar um gesto que voltou para a camada. */
+        private const val RELAY_RETRY_MS = 200L
+        /** Reenvios extras depois do primeiro (total de injeções = este valor + 1). */
+        private const val RELAY_MAX_ATTEMPTS = 3
         /** Janela (a partir da injeção) em que um toque no mesmo ponto é eco. */
         private const val ECHO_WINDOW_MS = 150L
         /** Tolerância (dp) para reconhecer o eco do próprio gesto. */

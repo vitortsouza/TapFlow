@@ -1,6 +1,6 @@
 # TapFlow — documentação de continuidade
 
-> Última atualização: 08/12/2026 · versão **1.1.2 (4)** · M1–M5 concluídas + revisão técnica completa.
+> Última atualização: 08/12/2026 · versão **1.1.3 (5)** · M1–M5 concluídas + revisão técnica completa.
 
 Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) consiga retomar o projeto sem reler o histórico da conversa.
 
@@ -72,6 +72,7 @@ Aparelho de referência: Samsung **SM-S916B** (Galaxy S23+), serial `RQCW905T8LY
 | `f9faf79` | Docs | README, ARQUITETURA, CONTINUIDADE e 20 casos de teste novos |
 | _(1.1.1)_ | Correção | Gravação duplicada: espera o `FLAG_NOT_TOUCHABLE` valer (2 frames) + descarte do eco do gesto reenviado |
 | _(1.1.2)_ | Correção + recurso | Toque volta a chegar no app de baixo (camada tocável no reenvio + filtro de eco), dedupe no `Recorder`, app vinculado aberto e aguardado antes dos passos |
+| _(1.1.3)_ | Correção | Reenvio adaptativo: quando o gesto injetado volta para a camada (o `FLAG_NOT_TOUCHABLE` só vale alguns ms depois), o mesmo gesto é injetado de novo com espera maior, até 4 tentativas |
 
 ---
 
@@ -80,11 +81,11 @@ Aparelho de referência: Samsung **SM-S916B** (Galaxy S23+), serial `RQCW905T8LY
 Detalhes em [`ARQUITETURA.md`](ARQUITETURA.md). Resumo das decisões que não devem ser desfeitas sem pensar:
 
 1. **A janela de captura nunca é removida** — só alterna `FLAG_NOT_TOUCHABLE`. Remover/readicionar recria o *input channel* e perde toques.
-2. **A camada continua tocável ao reenviar** (1.1.2): é isso que faz o gesto injetado atravessar para o app de baixo — desligar o toque (`FLAG_NOT_TOUCHABLE`) antes de injetar, como na 1.1.1, fazia o app de baixo **parar de receber** o toque. A duplicação é contida em duas camadas: o **filtro de eco** no `CaptureView` (mesmo ponto, até `ECHO_SLOP_DP`, dentro de `ECHO_WINDOW_MS`) e o **dedupe do `Recorder`** (120 ms / 3 px). Não voltar a desligar o toque durante o reenvio.
+2. **O reenvio é adaptativo (1.1.3).** Antes de injetar, a camada recebe `FLAG_NOT_TOUCHABLE`, porque um toque é entregue a **uma** janela: enquanto ela está tocável, o gesto injetado cai nela e o app de baixo não recebe nada (era o sintoma "só consigo tocar no app quando pauso"). O problema é que o `updateViewLayout` não vale na hora — o sistema aplica o flag alguns ms depois, então a injeção pode voltar como **eco**. O `CaptureView` marca esse eco (`relayAbsorbed`) e o `processQueue` **reinjeta o mesmo gesto** depois de `RELAY_RETRY_MS` (200 ms), até `RELAY_MAX_ATTEMPTS` (3) reenvios extras. Só um disparo atual libera a fila (token + tentativa + watchdog). O eco nunca vira passo: filtro no `CaptureView` (`ECHO_SLOP_DP`, `ECHO_WINDOW_MS`) e dedupe no `Recorder` (120 ms / 3 px). Não voltar a manter a camada tocável durante a injeção.
 3. **Cada gesto da gravação tem exatamente um callback** (token + watchdog de 1,5 s).
 4. **Reprodução encadeada por callback**, com `withTimeoutOrNull`; nunca `Thread.sleep`.
 5. **Coordenadas normalizadas (0–1)** no JSON. Nunca salvar pixels.
-6. **`TYPE_ACCESSIBILITY_OVERLAY`** é *trusted overlay*: por isso o toque injetado atravessa para o app de baixo mesmo no Android 12+.
+6. **`TYPE_ACCESSIBILITY_OVERLAY`** é *trusted overlay*: por isso o toque injetado pode ser entregue ao app de baixo sem o bloqueio de "untrusted touch" do Android 12+ — mas só quando a camada já está `NOT_TOUCHABLE` (ver decisão 2).
 7. **Pinos `FLAG_NOT_TOUCHABLE`** — se remover, o overlay passa a engolir toques.
 8. **Escrita atômica** (`.tmp` + rename) e quarentena de JSON inválido.
 9. **Sem rede**: nenhuma dependência de internet, nenhum dado sai do aparelho.
@@ -107,7 +108,7 @@ Concluído: M1–M5 + revisão técnica completa (bugs críticos, segurança, da
 
 Possíveis próximos passos (não implementados):
 
-- [ ] Rodar a bateria de `docs/TESTES.md` no aparelho após a 1.1.2 (itens 71–75, 91–94 e os novos 95–100: toque chegando no app de baixo + app vinculado).
+- [ ] Rodar a bateria de `docs/TESTES.md` no aparelho após a 1.1.3 (itens 71–75, 91–96 e os novos 101–104: toque chegando no app de baixo + app vinculado).
 - [ ] Testes unitários de `Recorder`/`Models`/`Scheduler` com Robolectric (hoje não há; o cache offline do Gradle não tem as dependências).
 - [ ] `targetSdk 36` (exige instalar a plataforma 36 no SDK).
 - [ ] Recalcular pinos em mudança de orientação durante a execução.

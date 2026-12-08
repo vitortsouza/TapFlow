@@ -1,4 +1,4 @@
-# TapFlow 1.1.2 — lista de testes no aparelho
+# TapFlow 1.1.3 — lista de testes no aparelho
 
 Aparelho: Samsung SM-S916B (Android 17). App instalado como **TapFlow** (`br.com.tapflow`).
 Marque cada item; os que falharem viram bug com o número do item.
@@ -168,6 +168,13 @@ Marque cada item; os que falharem viram bug com o número do item.
 98. Com o app vinculado, tocar **▶** no script a partir da tela inicial → o TapFlow abre o app vinculado, espera ele aparecer e só então começa os passos (o log mostra `abrindo app alvo` e `app alvo na frente`).
 99. Editor → **Configurar execução** → **App alvo** → escolher outro app → o botão passa a mostrar o **nome** do app (não o pacote) e o cabeçalho mostra `· abre <app>`; desmarcar para **Nenhum** mantém o script sem abrir app.
 100. Rodar um script cujo app vinculado foi desinstalado → aviso `O app vinculado não está instalado` e os passos não são disparados no app errado.
+
+## 20. Reenvio adaptativo (1.1.3)
+
+101. **Regressão da 1.1.2:** gravar 3 toques em botões diferentes de outro app **sem pausar** → o app de baixo reage aos 3 e o contador mostra 3 (na 1.1.2 o contador ficava certo mas o app não recebia o toque; só funcionava pausado).
+102. Gravar 1 tap + 1 swipe no app de baixo → o app reage aos dois, o editor mostra 2 passos e nenhum passo duplicado.
+103. Se o app de baixo ainda não receber algum toque, o log mostra `eco do gesto reenviado descartado (camada ainda tocável)` seguido de `gesto voltou para a camada · reenviando (2ª tentativa)`; se chegar em 4 tentativas, o log mostra `não chegou no app` — relatá-lo, porque significa que o sistema demorou mais que ~800 ms para aplicar o flag.
+104. Durante a gravação normal, o app de baixo responde com atraso pequeno (dezenas de ms); toques muito rápidos (mais de ~5 por segundo) podem não ser gravados, porque a camada fica sem toque enquanto o gesto é injetado.
 
 ## Como reportar um problema
 
