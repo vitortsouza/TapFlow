@@ -9,7 +9,6 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -27,12 +26,17 @@ import kotlin.math.hypot
 /**
  * Modo gravação.
  *
- * A camada em tela cheia recebe o gesto do usuário e o REENVIA ao app de baixo
- * (dispatchGesture). Para o reenvio não voltar para a própria camada (o que travava a tela),
- * a camada fica FLAG_NOT_TOUCHABLE no instante do disparo e volta a capturar no callback do gesto.
- * Gestos gerados por acessibilidade são ignorados, o que evita qualquer laço.
+ * A camada de captura (tela cheia) recebe o gesto do usuário e o REENVIA ao app de
+ * baixo com `dispatchGesture`. Para o toque injetado não cair na própria camada, ela
+ * fica apenas com `FLAG_NOT_TOUCHABLE` durante o envio — a janela NUNCA é removida.
  *
- * A barra no topo mostra o contador e os botões Pausar/Continuar e Parar.
+ * Remover/readicionar a view recriava o input channel e perdia os toques que caíam no
+ * intervalo (era a causa do "tenho que tocar 10 vezes"). Como `TYPE_ACCESSIBILITY_OVERLAY`
+ * é um *trusted overlay* no sistema, o toque atravessa a camada sem o bloqueio de
+ * "untrusted touch" do Android 12+.
+ *
+ * Cada gesto tem exatamente um callback de conclusão (callback do sistema ou watchdog),
+ * garantido pelo token, então a fila nunca trava.
  */
 class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -> Unit) {
 
@@ -42,6 +46,11 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
     private val main = Handler(Looper.getMainLooper())
     private val recorder = Recorder(svc.screenW, svc.screenH)
 
+    private sealed class RecJob {
+        data class Tap(val px: Float, val py: Float, val holdMs: Long) : RecJob()
+        data class Swipe(val points: List<Pair<Float, Float>>, val durationMs: Long) : RecJob()
+    }
+
     private var capture: CaptureView? = null
     private var captureLp: WindowManager.LayoutParams? = null
     private var bar: BarView? = null
@@ -49,7 +58,9 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
     private var paused = false
     private var capturing = false
     private var startedOnce = false
-    private var dispatching = false
+    private var busy = false
+    private val pending = ArrayDeque<RecJob>()
+    private var relayToken = 0
 
     fun show() {
         TapLog.init(svc)
@@ -59,10 +70,10 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             Overlays.overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
 
@@ -95,6 +106,8 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
     fun finish() {
         if (finished) return
         finished = true
+        capturing = false
+        pending.clear()
         main.removeCallbacksAndMessages(null)
         release()
         val steps = recorder.snapshot()
@@ -116,20 +129,20 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
     }
 
     private fun countdown() {
-        var n = 2
-        bar?.render(BarState(false, 0, "$n", "Toque para abrir o app…", false))
+        var n = 3
+        bar?.render(BarState(false, 0, "$n", "Abra o app que quer automatizar…", false))
         val tick = object : Runnable {
             override fun run() {
                 n--
                 if (n > 0) {
-                    bar?.render(BarState(false, 0, "$n", "Toque para abrir o app…", false))
-                    main.postDelayed(this, 800)
+                    bar?.render(BarState(false, 0, "$n", "Abra o app que quer automatizar…", false))
+                    main.postDelayed(this, 600)
                 } else {
                     startCapture()
                 }
             }
         }
-        main.postDelayed(tick, 800)
+        main.postDelayed(tick, 600)
     }
 
     private fun startCapture() {
@@ -142,7 +155,8 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
         }
         paused = false
         capturing = true
-        setCaptureTouchable(true)
+        setTouchable(true)
+        processQueue()
         bar?.render(BarState(true, recorder.count, "●", "Gravando", false))
         TapLog.i("Record", "captura iniciada")
     }
@@ -156,13 +170,15 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
         if (paused) {
             capturing = false
             recorder.markBreak()
-            setCaptureTouchable(false)
+            pending.clear()
+            setTouchable(false)
             bar?.render(BarState(true, recorder.count, "| |", "Pausado · toque livre", true))
             TapLog.i("Record", "gravação pausada em ${recorder.count} passos")
         } else {
             recorder.markBreak()
             capturing = true
-            setCaptureTouchable(true)
+            setTouchable(true)
+            processQueue()
             bar?.render(BarState(true, recorder.count, "●", "Gravando", false))
             TapLog.i("Record", "gravação retomada")
         }
@@ -176,45 +192,61 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
         bar = null
     }
 
-    /** Liga/desliga o consumo de toque sem remover a janela (troca de flag é imediata). */
-    private fun setCaptureTouchable(touchable: Boolean) {
+    /** Liga/desliga o consumo de toque sem recriar a janela. */
+    private fun setTouchable(on: Boolean) {
         val c = capture ?: return
         val p = captureLp ?: return
-        val currentlyTouchable = (p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0
-        if (currentlyTouchable == touchable) return
-        p.flags = if (touchable) {
+        val want = if (on) {
             p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         } else {
             p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
+        if (p.flags == want) return
+        p.flags = want
         runCatching { wm.updateViewLayout(c, p) }
     }
 
+    private fun dp(v: Float): Int = (v * density).toInt()
+
     /**
-     * Deixa o app de baixo receber o gesto: desliga o toque da camada, espera um frame
-     * para o WindowManager aplicar e só então dispara. Religar no callback (ou no timeout).
+     * Tira o toque da camada, espera um frame para o sistema aplicar o novo layout e
+     * reenvia o gesto. O callback passa por um token: só o primeiro disparo (sistema ou
+     * watchdog) libera a fila.
      */
-    private fun replay(durationMs: Long, dispatch: ((Boolean) -> Unit) -> Unit) {
-        if (finished) return
-        dispatching = true
-        setCaptureTouchable(false)
-        main.postDelayed({
-            if (finished) return@postDelayed
-            var done = false
-            val finishOnce: (Boolean) -> Unit = { ok ->
-                if (!done) {
-                    done = true
-                    dispatching = false
-                    if (!finished && !paused && capturing) setCaptureTouchable(true)
-                    TapLog.d("Record", "gesto reenviado ok=$ok")
-                }
+    private fun processQueue() {
+        if (finished || paused || !capturing || busy) return
+        val job = pending.removeFirstOrNull() ?: return
+        busy = true
+        val dur = when (job) {
+            is RecJob.Tap -> job.holdMs.coerceIn(30L, 5000L)
+            is RecJob.Swipe -> job.durationMs.coerceIn(40L, 5000L)
+        }
+        setTouchable(false)
+        val token = ++relayToken
+        var delivered = false
+        val done: (Boolean) -> Unit = { ok ->
+            if (!delivered && token == relayToken) {
+                delivered = true
+                busy = false
+                setTouchable(!finished && capturing && !paused)
+                TapLog.d("Record", "gesto reenviado ok=$ok · fila=${pending.size}")
+                processQueue()
             }
-            dispatch(finishOnce)
-            main.postDelayed({ if (!done) finishOnce(false) }, durationMs + 900L)
-        }, 32L)
+        }
+        main.postDelayed({ done(false) }, dur + RELAY_TIMEOUT_MS)
+        main.postDelayed({ replay(job, dur, done) }, RELAY_GAP_MS)
     }
 
-    private fun dp(v: Float): Int = (v * density).toInt()
+    private fun replay(job: RecJob, durationMs: Long, onDone: (Boolean) -> Unit) {
+        if (finished) {
+            onDone(false)
+            return
+        }
+        when (job) {
+            is RecJob.Tap -> svc.tap(job.px, job.py, durationMs) { onDone(it) }
+            is RecJob.Swipe -> svc.swipe(job.points, durationMs) { onDone(it) }
+        }
+    }
 
     // ---------- camada de captura ----------
 
@@ -224,23 +256,18 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
         private var downX = 0f
         private var downY = 0f
         private var downAt = 0L
-        private var lastSampleAt = 0L
         private var isSwipe = false
         private val points = mutableListOf<Pair<Float, Float>>()
         private val slop = 10f * density
+        private val sampleSlop = 6f * density
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            // gesto injetado pela acessibilidade (o nosso próprio reenvio): nunca regravar
-            // gestos injetados pela acessibilidade (o nosso próprio reenvio) carregam o bit 0x8
-            if ((event.flags and 0x8) != 0) return true
-            if (dispatching) return true
-
+            // gesto injetado não chega aqui: a camada está NOT_TOUCHABLE durante o envio
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
                     downAt = SystemClock.uptimeMillis()
-                    lastSampleAt = downAt
                     isSwipe = false
                     points.clear()
                     points.add(downX to downY)
@@ -250,35 +277,30 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
                     if (!isSwipe && hypot(dx, dy) > slop) isSwipe = true
-                    val now = SystemClock.uptimeMillis()
-                    val last = points.last()
-                    if (isSwipe && now - lastSampleAt >= 16 &&
-                        hypot(event.rawX - last.first, event.rawY - last.second) >= 3f * density
-                    ) {
-                        points.add(event.rawX to event.rawY)
-                        lastSampleAt = now
+                    if (isSwipe) {
+                        val last = points.last()
+                        if (hypot(event.rawX - last.first, event.rawY - last.second) >= sampleSlop) {
+                            points.add(event.rawX to event.rawY)
+                        }
                     }
-                    bar?.render(BarState(true, recorder.count, "●", if (isSwipe) "Deslizando" else "Gravando", false))
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val upAt = SystemClock.uptimeMillis()
-                    val hold = (upAt - downAt).coerceAtLeast(1L)
+                    val hold = (SystemClock.uptimeMillis() - downAt).coerceAtLeast(1L)
                     val px = event.rawX
                     val py = event.rawY
                     if (isSwipe) {
                         if (points.size < 2) points.add(px to py)
                         val path = points.toList()
                         val dur = hold.coerceIn(40L, 5000L)
-                        recorder.swipe(path, hold, downAt, upAt)
-                        TapLog.d("Record", "swipe ${path.size} pts dur=$dur")
-                        replay(dur) { done -> svc.swipe(path, dur) { ok -> done(ok) } }
+                        recorder.swipe(path, hold, downAt, downAt + hold)
+                        pending.addLast(RecJob.Swipe(path, dur))
                     } else {
                         val dur = hold.coerceIn(30L, 5000L)
-                        recorder.tap(px, py, hold, downAt, upAt)
-                        TapLog.d("Record", "tap (${px.toInt()},${py.toInt()}) hold=$hold")
-                        replay(dur) { done -> svc.tap(px, py, dur) { ok -> done(ok) } }
+                        recorder.tap(px, py, hold, downAt, downAt + hold)
+                        pending.addLast(RecJob.Tap(px, py, dur))
                     }
+                    processQueue()
                     bar?.render(BarState(true, recorder.count, "●", "Gravando", false))
                     return true
                 }
@@ -301,7 +323,7 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
     @SuppressLint("ViewConstructor")
     private inner class BarView : View(svc) {
 
-        private var state = BarState(false, 0, "2", "Toque para abrir o app…", false)
+        private var state = BarState(false, 0, "3", "Abra o app que quer automatizar…", false)
         private fun dpf(v: Float): Float = v * density
 
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF01A1014.toInt() }
@@ -352,7 +374,6 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
             )
             canvas.drawText(state.label, dpf(48f), cy + dpf(4f), sub)
 
-            // botão pausar/continuar
             val ph = dpf(32f)
             val pTop = cy - ph / 2f
             canvas.drawRoundRect(RectF(pauseLeft, pTop, pauseLeft + pauseW, pTop + ph), dpf(16f), dpf(16f), holdPaint)
@@ -360,7 +381,6 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
             val pw = holdText.measureText(pauseLabel)
             canvas.drawText(pauseLabel, pauseLeft + (pauseW - pw) / 2f, cy + dpf(4f), holdText)
 
-            // botão parar
             val sh = dpf(32f)
             val sTop = cy - sh / 2f
             canvas.drawRoundRect(RectF(stopLeft, sTop, stopLeft + stopW, sTop + sh), dpf(16f), dpf(16f), stopPaint)
@@ -385,6 +405,9 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
     }
 
     companion object {
-        // TAG removed (TapLog handles tags)
+        /** Espera um frame para o sistema aplicar o novo layout antes de injetar o gesto. */
+        private const val RELAY_GAP_MS = 16L
+        /** Se o sistema não chamar o callback do gesto, a fila é liberada. */
+        private const val RELAY_TIMEOUT_MS = 1500L
     }
 }
