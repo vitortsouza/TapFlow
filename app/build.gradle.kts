@@ -38,7 +38,10 @@ android {
     }
 
     lint {
-        abortOnError = false
+        // Falhas de correção (não estilo) devem quebrar o build.
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = false
     }
 }
 

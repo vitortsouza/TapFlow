@@ -159,6 +159,11 @@ class PanelOverlay(private val ctx: Context) {
                 hide()
                 Overlays.toast(ctx, "Painel fechado · reative em TapFlow → Ajustes")
             }
+            PanelView.Action.COLLAPSE -> {
+                pill.collapsed = true
+                settings.panelCollapsed = true
+                applySize(pill)
+            }
             PanelView.Action.LABEL, PanelView.Action.EXPAND -> {
                 if (pill.collapsed) {
                     pill.expand()
@@ -206,6 +211,7 @@ class PanelOverlay(private val ctx: Context) {
         }
         val items = ArrayList<Pair<String, () -> Unit>>()
         items.add("Abrir TapFlow" to { hideMenu(); Overlays.openApp() })
+        items.add("▶ Rodar script…" to { showScriptsMenu() })
         items.add("● Gravar agora" to { startRecord() })
         items.add(repeatLabel() to { cycleRepeat(); hideMenu(); showMenu() })
         items.add(
@@ -255,6 +261,73 @@ class PanelOverlay(private val ctx: Context) {
             gravity = Gravity.TOP or Gravity.START
             x = p.x.coerceAtMost((screenW() - dp(190)).coerceAtLeast(0))
             y = (p.y + dp(52)).coerceAtMost((screenH() - dp(240)).coerceAtLeast(0))
+        }
+        if (runCatching { wm.addView(container, mp) }.isSuccess) menu = container
+    }
+
+    private fun showScriptsMenu() {
+        hideMenu()
+        val p = lp ?: return
+        val scripts = br.com.tapflow.data.ScriptRepo(ctx).list()
+        if (scripts.isEmpty()) {
+            Overlays.toast(ctx, "Nenhum script gravado")
+            return
+        }
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = br.com.tapflow.ui.Ui.rounded(0xF01B1B22.toInt(), 14f, ctx, 0x33FFFFFF)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        val title = br.com.tapflow.ui.Ui.tv(ctx, "Scripts gravados", 14f, br.com.tapflow.ui.Ui.FG, true).apply {
+            setPadding(dp(14), dp(8), dp(14), dp(4))
+        }
+        col.addView(title)
+        scripts.forEach { script ->
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                isClickable = true
+                setOnClickListener {
+                    hideMenu()
+                    Player.start(ctx, script)
+                    Overlays.toast(ctx, "Executando: ${script.name}")
+                }
+            }
+            row.addView(br.com.tapflow.ui.Ui.tv(ctx, script.name, 13f, br.com.tapflow.ui.Ui.FG, true))
+            row.addView(br.com.tapflow.ui.Ui.tv(ctx, script.summaryLine(), 11f, br.com.tapflow.ui.Ui.MUTED))
+            col.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        val back = br.com.tapflow.ui.Ui.tv(ctx, "← Voltar", 13f, br.com.tapflow.ui.Ui.MUTED, true).apply {
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            isClickable = true
+            setOnClickListener { hideMenu(); showMenu() }
+        }
+        col.addView(back)
+
+        val container = FrameLayout(ctx).apply {
+            addView(col, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            setOnTouchListener { _, e ->
+                if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) {
+                    hideMenu(); true
+                } else false
+            }
+        }
+        val mp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            Overlays.overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = p.x.coerceAtMost((screenW() - dp(220)).coerceAtLeast(0))
+            y = (p.y + dp(52)).coerceAtMost((screenH() - dp(300)).coerceAtLeast(0))
         }
         if (runCatching { wm.addView(container, mp) }.isSuccess) menu = container
     }

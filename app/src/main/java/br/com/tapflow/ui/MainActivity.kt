@@ -38,10 +38,32 @@ class MainActivity : Activity() {
         super.onResume()
         build()
         br.com.tapflow.data.Shortcuts.publish(this, repo.list())
+        // o painel volta quando o app vem para o primeiro plano, mas respeita quem o fechou
+        if (TapService.isConnected && Settings(this).panelEnabled) Overlays.showPanel()
         if (intent?.getStringExtra("action") == "record") {
             intent.removeExtra("action")
             root.post { startRecording() }
         }
+        // atalho da tela inicial: roda o script e volta para segundo plano
+        intent?.getStringExtra("runScriptId")?.let { id ->
+            intent.removeExtra("runScriptId")
+            root.post { runById(id) }
+        }
+    }
+
+    private fun runById(id: String) {
+        val script = repo.get(id)
+        if (script == null) {
+            Overlays.toast(this, "Script não encontrado")
+            return
+        }
+        if (!TapService.isConnected) {
+            Overlays.toast(this, "Ative a acessibilidade primeiro")
+            build()
+            return
+        }
+        Player.start(this, script)
+        moveTaskToBack(true)
     }
 
     private fun importFile() {

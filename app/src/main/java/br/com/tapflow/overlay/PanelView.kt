@@ -18,7 +18,7 @@ import br.com.tapflow.data.Settings
  */
 class PanelView(context: Context) : View(context) {
 
-    enum class Action { PLAY_PAUSE, RECORD, STOP, EYE, CLOSE, LABEL, EXPAND }
+    enum class Action { PLAY_PAUSE, RECORD, STOP, EYE, CLOSE, COLLAPSE, LABEL, EXPAND }
 
     var state: PanelState = PanelState()
         set(value) {
@@ -84,7 +84,8 @@ class PanelView(context: Context) : View(context) {
     private val stopX get() = dp(96f)
     private val eyeX get() = dp(134f)
     private val closeX get() = dp(172f)
-    private val counterX get() = dp(216f)
+    private val counterX get() = dp(232f)
+    private val collapseX get() = dp(206f)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = if (collapsed) bubbleSize else expandedW
@@ -126,6 +127,15 @@ class PanelView(context: Context) : View(context) {
 
         drawEye(canvas, eyeX, cy, state.pointsVisible)
         drawClose(canvas, closeX, cy)
+
+        // botão recolher (manual)
+        val cp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1.6f)
+            color = 0xFF8E8E9C.toInt()
+        }
+        canvas.drawLine(collapseX - dp(5f), cy - dp(2f), collapseX, cy + dp(4f), cp)
+        canvas.drawLine(collapseX, cy + dp(4f), collapseX + dp(5f), cy - dp(2f), cp)
 
         if (state.counter.isNotEmpty()) {
             canvas.drawText(state.counter, counterX, cy + dp(4.5f), textPaint)
@@ -207,9 +217,12 @@ class PanelView(context: Context) : View(context) {
                     dragging = true
                     handler.removeCallbacks(longRunnable)
                 }
-                if (dragging) {
+                            if (dragging) {
                     onMove(event.rawX - lastX, event.rawY - lastY)
                     lastX = event.rawX; lastY = event.rawY
+                } else if (longFired) {
+                    // toque depois do long press: só arrasta o painel
+                    onMove(event.rawX - startX, event.rawY - startY)
                 }
                 return true
             }
@@ -240,7 +253,7 @@ class PanelView(context: Context) : View(context) {
             px < 115f -> Action.STOP
             px < 153f -> Action.EYE
             px < 194f -> Action.CLOSE
-            else -> Action.LABEL
+            else -> Action.COLLAPSE
         }
     }
 

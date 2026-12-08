@@ -7,7 +7,6 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import br.com.tapflow.core.Script
-import br.com.tapflow.ui.RunActivity
 
 /** Atalhos na tela inicial: um por script (até 4) + "Gravar novo". */
 object Shortcuts {
@@ -37,9 +36,9 @@ object Shortcuts {
                     .setLongLabel("Rodar ${s.name}")
                     .setIcon(icon)
                     .setIntent(
-                        Intent(ctx, RunActivity::class.java)
+                        Intent(ctx, br.com.tapflow.ui.MainActivity::class.java)
                             .setAction(Intent.ACTION_VIEW)
-                            .putExtra("scriptId", s.id)
+                            .putExtra("runScriptId", s.id)
                     )
                     .setRank(i + 1)
                     .build()
