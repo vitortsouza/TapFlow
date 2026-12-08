@@ -208,18 +208,25 @@ class SettingsActivity : Activity() {
             progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
             thumbTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                // só grava ao soltar: evita uma escrita em disco por pixel e
+                // recriar o painel dezenas de vezes durante o arrasto
+                private var pending = min + progress.coerceIn(0, max - min)
+
                 override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
                     val actual = min + p
+                    pending = actual
                     value.text = when {
                         label.startsWith("Variação de posição") -> "$actual px"
                         label.startsWith("Recolher") -> "$actual s"
                         else -> "$actual%"
                     }
-                    onChanged(actual)
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    onChanged(pending)
+                }
             })
         }
         col.addView(bar, Ui.matchWrap())

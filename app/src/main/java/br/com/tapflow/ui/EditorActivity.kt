@@ -41,6 +41,7 @@ class EditorActivity : Activity() {
     private val adapter = StepAdapter()
     private lateinit var touchHelper: ItemTouchHelper
     private var pinsOn = false
+    private var stepDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,7 +151,7 @@ class EditorActivity : Activity() {
         actions.addView(Ui.tv(this, " ", 4f))
         actions.addView(Ui.btn(this, "● Gravar mais") { recordMore() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(Ui.tv(this, " ", 4f))
-        actions.addView(Ui.btn(this, if (pinsOn) "👁 Pinos" else "👁 Pinos") { togglePins() },
+        actions.addView(Ui.btn(this, if (pinsOn) "👁 Pinos ✓" else "👁 Pinos") { togglePins() },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         rootView.addView(Ui.spacer(this, 10f))
         rootView.addView(actions, Ui.matchWrap())
@@ -172,10 +173,13 @@ class EditorActivity : Activity() {
             if (s != null && s.enabled) append(" · %02d:%02d".format(s.hour, s.minute))
         }
         subView.text = script.summaryLine() + extras
-        if (script.steps.isEmpty()) removeEmptyHint() else Unit
     }
 
-    private fun removeEmptyHint() = Unit
+    override fun onDestroy() {
+        stepDialog?.dismiss()
+        stepDialog = null
+        super.onDestroy()
+    }
 
     private fun rename() {
         val input = EditText(this).apply {
@@ -469,6 +473,9 @@ class EditorActivity : Activity() {
                     copy.y = (base.y + dy * i).coerceIn(0f, 1f)
                     copy.x2 = (base.x2 + dx * i).coerceIn(0f, 1f)
                     copy.y2 = (base.y2 + dy * i).coerceIn(0f, 1f)
+                    // o swipe executa por path, então o caminho também precisa andar
+                    offsetPath(copy.path, dx * i, dy * i)
+                    offsetPath(copy.path2, dx * i, dy * i)
                     script.steps.add(index + i, copy)
                 }
                 repo.save(script)
@@ -489,8 +496,18 @@ class EditorActivity : Activity() {
             return
         }
         pinsOn = false
+        Overlays.hidePoints()
         Player.start(this, script)
         moveTaskToBack(true)
+    }
+
+    private fun offsetPath(path: MutableList<Float>, dx: Float, dy: Float) {
+        var i = 0
+        while (i + 1 < path.size) {
+            path[i] = (path[i] + dx).coerceIn(0f, 1f)
+            path[i + 1] = (path[i + 1] + dy).coerceIn(0f, 1f)
+            i += 2
+        }
     }
 
     private fun togglePins() {
@@ -580,6 +597,9 @@ class EditorActivity : Activity() {
 
     private fun showStepDialog(index: Int) {
         if (index !in script.steps.indices) return
+        // trocar o tipo reabre o diálogo: fecha o anterior para não empilhar janelas
+        stepDialog?.dismiss()
+        stepDialog = null
         val step = script.steps[index]
         val ctx = this
         val content = Ui.column(ctx).apply {
@@ -652,6 +672,7 @@ class EditorActivity : Activity() {
             .setNegativeButton("Cancelar", null)
             .setNeutralButton("Mais", null)
             .create()
+        stepDialog = dialog
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 step.delayMs = delayField.text.toString().toLongOrNull()?.coerceIn(0L, 60000L) ?: step.delayMs

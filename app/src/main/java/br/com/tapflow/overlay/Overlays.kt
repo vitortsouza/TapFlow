@@ -31,6 +31,10 @@ object Overlays {
     val panelShown: Boolean get() = panel?.isShown == true
 
     fun attach(svc: TapService) {
+        // se o serviço reconectou, as janelas antigas já não existem: começa do zero
+        panel = null
+        points = null
+        record = null
         service = svc
         if (Settings(svc).panelEnabled) showPanel()
     }
@@ -40,7 +44,8 @@ object Overlays {
         panel = null
         points?.hide()
         points = null
-        record?.finish()
+        // serviço caiu no meio da gravação: descarta em vez de salvar pela metade
+        record?.cancel()
         record = null
         service = null
     }

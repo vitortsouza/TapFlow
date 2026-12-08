@@ -70,13 +70,18 @@ class PanelView(context: Context) : View(context) {
     private var dragging = false
     private var longFired = false
     private val longRunnable = Runnable { longFired = true; onLongPress() }
+
+    init {
+        contentDescription = "Painel do TapFlow: tocar alterna execução, segurar abre o menu"
+    }
     private val collapseRunnable = Runnable { if (!state.running) onAutoCollapse() }
 
     private fun dp(v: Float): Float = v * density * (settings.panelScale / 100f)
 
+    // 48 dp de altura: alvo mínimo recomendado para toque
     private val expandedW get() = dp(252f)
-    private val expandedH get() = dp(44f)
-    private val bubbleSize get() = dp(44f)
+    private val expandedH get() = dp(48f)
+    private val bubbleSize get() = dp(48f)
 
     /** Centros horizontais dos botões, em dp escalado. */
     private val playX get() = dp(20f)

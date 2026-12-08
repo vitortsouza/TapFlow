@@ -128,6 +128,17 @@ class RecordOverlay(private val svc: TapService, private val onSaved: (Script) -
         Overlays.toast(svc, "${steps.size} passos salvos")
     }
 
+    /** Descarta a gravação em andamento sem salvar (serviço caiu ou usuário cancelou). */
+    fun cancel() {
+        if (finished) return
+        finished = true
+        capturing = false
+        pending.clear()
+        main.removeCallbacksAndMessages(null)
+        release()
+        TapLog.i("Record", "gravação cancelada sem salvar")
+    }
+
     private fun countdown() {
         var n = 3
         bar?.render(BarState(false, 0, "$n", "Abra o app que quer automatizar…", false))
