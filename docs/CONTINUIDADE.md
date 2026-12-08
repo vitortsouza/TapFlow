@@ -1,6 +1,6 @@
 # TapFlow — documentação de continuidade
 
-> Última atualização: 08/12/2026 · versão **1.1.3 (5)** · M1–M5 concluídas + revisão técnica completa.
+> Última atualização: 08/12/2026 · versão **1.2.0 (7)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android).
 
 Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) consiga retomar o projeto sem reler o histórico da conversa.
 
@@ -105,6 +105,15 @@ Limitações conhecidas:
 ## 5. Estado atual / o que falta
 
 Concluído: M1–M5 + revisão técnica completa (bugs críticos, segurança, dados, UI, testes de build e release).
+
+## Sincronização online (novo em 1.2.0)
+
+- **Backend:** Cloudflare Worker em `sync-api/`, D1 (DB) + R2 (FILES). Preview: https://tapflow-sync-api-sat2vh-preview.freebuff.site
+- **Endpoints:** /health, /auth/register, /auth/login, /scripts (CRUD), /backup (upload/download zip).
+- **Auth:** JWT (HS256, 30 dias), secret em `JWT_SECRET` (Sites secret).
+- **Cliente Android:** `br.com.tapflow.sync.SyncManager` + `SyncActivity` (config, login, sync).
+- **Offline-first:** scripts locais são a fonte de verdade; push envia todos, pull mescla por updatedAt (last-write-wins).
+- **Pendente:** sincronização automática em background, resolução de conflitos mais refinada, testes no aparelho.
 
 Possíveis próximos passos (não implementados):
 

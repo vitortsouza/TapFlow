@@ -3,7 +3,7 @@
 App Android (sem root, offline) que **grava** toques e gestos em qualquer app, **edita** os passos e **reproduz** com o mesmo timing.
 
 - **Pacote:** `br.com.tapflow`
-- **Versão:** 1.1.3 (5)
+- **Versão:** 1.2.0 (7)
 - **minSdk 26 · targetSdk 35 · compileSdk 35**
 - **Kotlin + Android Views (programáticas)**, sem Compose, sem Room, sem rede
 - **APK:** `app/build/outputs/apk/debug/app-debug.apk`
@@ -46,6 +46,7 @@ Instalar no aparelho: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - Gatilho por texto/ID de botão/notificação, agendamento diário, gestos de 2 dedos.
 - **Rodar sozinho ao abrir o app alvo** (perfil por app), marcado em *Configurar execução*.
 - **Backup/restauração** de todos os scripts em um `.zip`.
+- **Sincronização online** (opcional): envia e recebe scripts de um servidor Cloudflare (Workers + D1 + R2). Configurável em Ajustes → Sincronização online.
 - **Diagnóstico** em Ajustes: serviço, tela, contagem de gestos, último resultado, teste de toque, exportação de log.
 
 ## Estrutura

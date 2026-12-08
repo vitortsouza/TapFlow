@@ -72,4 +72,21 @@ class Settings(ctx: Context) {
     var eventRecording: Boolean
         get() = p.getBoolean("eventRecording", false)
         set(v) = p.edit().putBoolean("eventRecording", v).apply()
+
+    // ---- Sync (cloud) ----
+    var syncServerUrl: String
+        get() = p.getString("syncServerUrl", "") ?: ""
+        set(v) = p.edit().putString("syncServerUrl", v).apply()
+
+    var syncEmail: String
+        get() = p.getString("syncEmail", "") ?: ""
+        set(v) = p.edit().putString("syncEmail", v).apply()
+
+    var syncToken: String?
+        get() = p.getString("syncToken", null)
+        set(v) = p.edit().putString("syncToken", v).apply()
+
+    var syncEnabled: Boolean
+        get() = p.getBoolean("syncEnabled", false)
+        set(v) = p.edit().putBoolean("syncEnabled", v).apply()
 }

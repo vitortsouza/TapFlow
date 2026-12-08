@@ -23,3 +23,6 @@ tapflow-log.txt
 keystore.properties
 *.jks
 *.keystore
+
+# Segredos (nunca versionar)
+.secrets/

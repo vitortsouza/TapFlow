@@ -187,6 +187,17 @@ class SettingsActivity : Activity() {
             runCatching { startActivityForResult(intent, 900) }
         })
         root.addView(diagCard, Ui.matchWrap())
+        root.addView(Ui.spacer(this, 12f))
+
+        // sincronização online
+        val syncCard = Ui.card(this, Ui.tv(this, "Sincronização online", 15f, Ui.FG, true))
+        syncCard.addView(Ui.spacer(this, 8f))
+        syncCard.addView(Ui.tv(this, "Backup e sincronização de scripts na nuvem (Cloudflare).", 12f, Ui.MUTED))
+        syncCard.addView(Ui.spacer(this, 8f))
+        syncCard.addView(Ui.btn(this, "Abrir sincronização") {
+            startActivity(Intent(this@SettingsActivity, SyncActivity::class.java))
+        })
+        root.addView(syncCard, Ui.matchWrap())
         root.addView(Ui.spacer(this, 18f))
 
         root.addView(Ui.tv(this, "TapFlow ${br.com.tapflow.BuildConfig.VERSION_NAME} · offline, sem anúncios, sem coleta de dados.", 12f, Ui.MUTED))
