@@ -108,7 +108,7 @@ Concluído: M1–M5 + revisão técnica completa (bugs críticos, segurança, da
 
 ## Sincronização online (novo em 1.2.0)
 
-- **Backend:** Cloudflare Worker em `sync-api/`, D1 (DB) + R2 (FILES). Preview: https://tapflow-sync-api-sat2vh-preview.freebuff.site
+- **Backend:** Cloudflare Worker em `sync-api/`, D1 (DB) + R2 (FILES), deployado na conta Cloudflare própria do usuário: https://tapflow-sync-api.sky-rel-9ae.workers.dev (Wrangler 4.x). Configuração em `sync-api/wrangler.toml`.
 - **Endpoints:** /health, /auth/register, /auth/login, /scripts (CRUD), /backup (upload/download zip).
 - **Auth:** JWT (HS256, 30 dias), secret em `JWT_SECRET` (Sites secret).
 - **Cliente Android:** `br.com.tapflow.sync.SyncManager` + `SyncActivity` (config, login, sync).

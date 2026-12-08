@@ -1,8 +1,10 @@
 # TapFlow Sync API
 
-- Site ID: `176f32a9-d31f-4dd6-a982-798e870964d7`
-- Preview URL: https://tapflow-sync-api-sat2vh-preview.freebuff.site
-- Production URL: https://tapflow-sync-api-sat2vh.freebuff.site
+- Conta Cloudflare: própria do usuário (Sky-rel@hotmail.com's Account, ID 9ae3b4e4eeaadb71873aa8b1a210d4d9)
+- Worker: https://tapflow-sync-api.sky-rel-9ae.workers.dev
+- D1: tapflow-db (binding DB, id db46fefa-ef08-495f-85cc-f23bda35c7e5)
+- R2: tapflow-files (binding FILES)
+- Deploy via Wrangler 4.171.1 (instalado no WSL). Comando: `wrangler deploy` em sync-api/
 - D1 binding: DB
 - R2 binding: FILES
 

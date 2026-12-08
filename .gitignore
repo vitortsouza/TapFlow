@@ -26,3 +26,6 @@ keystore.properties
 
 # Segredos (nunca versionar)
 .secrets/
+
+# Wrangler (gerado, não versionar)
+sync-api/.wrangler/

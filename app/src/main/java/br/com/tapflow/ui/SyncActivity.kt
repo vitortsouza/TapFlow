@@ -61,7 +61,7 @@ class SyncActivity : Activity() {
         val cfgCard = Ui.card(this, Ui.tv(this, "Servidor", 15f, Ui.FG, true))
         cfgCard.addView(Ui.spacer(this, 8f))
         urlInput = EditText(this).apply {
-            hint = "https://tapflow-sync-api-...freebuff.site"
+            hint = "https://tapflow-sync-api.sky-rel-9ae.workers.dev"
             setText(settings.syncServerUrl)
             setTextColor(Ui.FG)
             setHintTextColor(Ui.MUTED)

@@ -1,0 +1,12 @@
+name = "tapflow-sync-api"
+main = "worker.js"
+compatibility_date = "2025-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tapflow-db"
+database_id = "db46fefa-ef08-495f-85cc-f23bda35c7e5"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "tapflow-files"
