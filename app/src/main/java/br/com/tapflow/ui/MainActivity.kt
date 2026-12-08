@@ -163,7 +163,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(Ui.spacer(this, 20f))
-        root.addView(Ui.tv(this, "Versão 1.0.0 · offline, sem anúncios", 12f, Ui.MUTED))
+        root.addView(Ui.tv(this, "Versão ${br.com.tapflow.BuildConfig.VERSION_NAME} · offline, sem anúncios", 12f, Ui.MUTED))
     }
 
     private fun permissionCard(): LinearLayout {

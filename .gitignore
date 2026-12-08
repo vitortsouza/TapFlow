@@ -18,3 +18,8 @@ Thumbs.db
 
 # Log de execução (gerado em runtime)
 tapflow-log.txt
+
+# Assinatura de release (nunca versionar)
+keystore.properties
+*.jks
+*.keystore

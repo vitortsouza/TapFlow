@@ -183,7 +183,7 @@ class SettingsActivity : Activity() {
         root.addView(diagCard, Ui.matchWrap())
         root.addView(Ui.spacer(this, 18f))
 
-        root.addView(Ui.tv(this, "TapFlow 1.0.0 · offline, sem anúncios, sem coleta de dados.", 12f, Ui.MUTED))
+        root.addView(Ui.tv(this, "TapFlow ${br.com.tapflow.BuildConfig.VERSION_NAME} · offline, sem anúncios, sem coleta de dados.", 12f, Ui.MUTED))
     }
 
     private fun statusLine(label: String, ok: Boolean): LinearLayout = Ui.row(this).apply {
