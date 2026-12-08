@@ -1,8 +1,10 @@
 package br.com.tapflow.playback
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Path
 import android.os.SystemClock
+import br.com.tapflow.access.AppWatcher
 import br.com.tapflow.access.TapService
 import br.com.tapflow.core.Script
 import br.com.tapflow.core.Step
@@ -124,10 +126,7 @@ object Player {
         val target = script.targetPackage
 
         job = scope.launch {
-            if (target.isNotBlank()) {
-                openTarget(ctx, target)
-                delay(600)
-            }
+            if (target.isNotBlank()) openTargetAndWait(ctx, target)
             var cycle = 0
             try {
                 while (true) {
@@ -319,16 +318,51 @@ object Player {
             }
         } ?: false
 
-    private suspend fun openTarget(ctx: Context, pkg: String) {
-        runCatching {
-            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return@runCatching
-            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Abre o app vinculado ao script e só começa os passos quando ele está na frente.
+     * Se já está (ex.: script disparado por "rodar ao abrir"), apenas espera a tela
+     * assentar. Sem app vinculado nada disso roda.
+     */
+    private suspend fun openTargetAndWait(ctx: Context, pkg: String) {
+        if (AppWatcher.currentPackage == pkg) {
+            TapLog.d("Player", "app alvo já na frente: $pkg")
+            delay(TARGET_SETTLE_MS)
+            return
+        }
+        val launched = runCatching {
+            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return@runCatching false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             ctx.startActivity(intent)
-        }.onFailure { TapLog.d("Player", "app alvo falhou: ${it.message}") }
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            TapLog.d("Player", "app alvo não encontrado: $pkg")
+            Overlays.toast(appCtx ?: ctx, "O app vinculado não está instalado")
+            return
+        }
+        TapLog.i("Player", "abrindo app alvo $pkg")
+        val deadline = SystemClock.uptimeMillis() + TARGET_OPEN_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (!_state.value.running) return
+            if (AppWatcher.currentPackage == pkg) {
+                delay(TARGET_SETTLE_MS)
+                TapLog.i("Player", "app alvo na frente · iniciando passos")
+                return
+            }
+            delay(100)
+        }
+        TapLog.d("Player", "app alvo não confirmou abertura em ${TARGET_OPEN_TIMEOUT_MS}ms")
+        delay(TARGET_SETTLE_MS)
     }
 
     /** Mede o tempo real de um ciclo (usado pela UI de testes). */
     fun startMeasure(): Long = SystemClock.uptimeMillis()
+
+    /** Tempo máximo esperando o app vinculado aparecer na frente. */
+    private const val TARGET_OPEN_TIMEOUT_MS = 10_000L
+
+    /** Folga depois de o app alvo aparecer, para a tela terminar de carregar. */
+    private const val TARGET_SETTLE_MS = 700L
 
     /** Folga extra antes de considerar um gesto perdido. */
     private const val GESTURE_TIMEOUT_MS = 2000L

@@ -174,6 +174,10 @@ class EditorActivity : Activity() {
             }
             val s = script.schedule
             if (s != null && s.enabled) append(" · %02d:%02d".format(s.hour, s.minute))
+            if (script.targetPackage.isNotBlank()) {
+                append(" · abre ")
+                append(AppPicker.labelFor(this@EditorActivity, script.targetPackage))
+            }
         }
         subView.text = script.summaryLine() + extras
     }
@@ -331,14 +335,16 @@ class EditorActivity : Activity() {
         col.addView(Ui.tv(ctx, "Variação de posição (px) · 0–40", 12f, Ui.MUTED))
         col.addView(jitterPosField, Ui.matchWrap())
         col.addView(Ui.spacer(ctx, 10f))
-        val targetBtn = Ui.btn(ctx, "App alvo: ${script.targetPackage.ifBlank { "nenhum" }}") {
+        val targetBtn = Ui.btn(ctx, "App alvo: ${AppPicker.labelFor(ctx, script.targetPackage)}") {
             AppPicker.show(this, script.targetPackage) { app ->
                 script.targetPackage = app?.packageName ?: ""
                 repo.save(script)
+                updateHeader()
                 execOptions()
             }
         }
         col.addView(targetBtn, Ui.matchWrap())
+        col.addView(Ui.tv(ctx, "Ao rodar, o TapFlow abre este app e só começa os passos quando ele estiver na tela.", 11f, Ui.MUTED), Ui.matchWrap())
         col.addView(Ui.spacer(ctx, 8f))
         val autoRunBox = android.widget.CheckBox(ctx).apply {
             text = "Rodar sozinho ao abrir o app alvo"

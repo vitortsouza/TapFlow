@@ -38,4 +38,13 @@ object AppPicker {
             .setNegativeButton("Cancelar", null)
             .show()
     }
+
+    /** Rótulo legível do pacote vinculado; cai no próprio pacote se ele não existir mais. */
+    fun labelFor(ctx: Context, packageName: String): String {
+        if (packageName.isBlank()) return "nenhum"
+        return runCatching {
+            val pm = ctx.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+        }.getOrDefault(packageName)
+    }
 }

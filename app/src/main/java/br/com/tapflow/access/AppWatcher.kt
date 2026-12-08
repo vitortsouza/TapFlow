@@ -20,6 +20,14 @@ object AppWatcher {
     private var lastRun = 0L
     private const val COOLDOWN_MS = 15_000L
 
+    /**
+     * Pacote da última janela que veio para a frente. O Player usa para saber quando o
+     * app vinculado ao script realmente abriu antes de disparar o primeiro passo.
+     */
+    @Volatile
+    var currentPackage: String = ""
+        private set
+
     fun attach(svc: TapService) {
         service = svc
         lastPkg = ""
@@ -28,12 +36,14 @@ object AppWatcher {
     fun detach() {
         service = null
         lastPkg = ""
+        currentPackage = ""
     }
 
     fun onEvent(event: AccessibilityEvent?) {
         val svc = service ?: return
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString().orEmpty()
+        if (pkg.isNotBlank()) currentPackage = pkg
         if (pkg.isBlank() || pkg == svc.packageName || pkg == lastPkg) return
         lastPkg = pkg
         if (Player.isRunning()) return

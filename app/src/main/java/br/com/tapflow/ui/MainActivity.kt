@@ -232,7 +232,10 @@ class MainActivity : Activity() {
         val col = Ui.column(this)
         col.addView(Ui.tv(this, script.name, 15f, Ui.FG, true))
         col.addView(Ui.spacer(this, 3f))
-        col.addView(Ui.tv(this, script.summaryLine(), 12f, Ui.MUTED))
+        val target = if (script.targetPackage.isNotBlank()) {
+            " · abre ${AppPicker.labelFor(this, script.targetPackage)}"
+        } else ""
+        col.addView(Ui.tv(this, script.summaryLine() + target, 12f, Ui.MUTED))
         card.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val play = Ui.tv(this, "▶", 18f, Ui.BG, true).apply {

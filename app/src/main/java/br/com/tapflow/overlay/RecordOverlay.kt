@@ -19,6 +19,7 @@ import br.com.tapflow.core.Script
 import br.com.tapflow.data.ScriptRepo
 import br.com.tapflow.data.TapLog
 import br.com.tapflow.record.Recorder
+import br.com.tapflow.ui.AppPicker
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,6 +74,8 @@ class RecordOverlay(
     private var relayY = 0f
     /** Até quando um toque no mesmo ponto pode ser o eco do gesto reenviado. */
     private var relayEchoUntil = 0L
+    /** Último app que veio para a frente durante a gravação (vira o app alvo). */
+    private var foregroundPkg = ""
 
     fun show() {
         TapLog.init(svc)
@@ -114,7 +117,9 @@ class RecordOverlay(
             return
         }
         bar = b
-        if (!captureTouches) RecordBridge.set(this)
+        // Sempre registra: no modo overlay a ponte só serve para saber qual app está
+        // na frente (vínculo automático do app alvo).
+        RecordBridge.set(this)
         TapLog.i(
             "Record",
             "gravação aberta (${if (captureTouches) "overlay" else "eventos"}) · tela ${svc.screenW}x${svc.screenH}"
@@ -143,9 +148,17 @@ class RecordOverlay(
             recH = svc.screenH
         )
         script.steps.addAll(steps)
+        if (foregroundPkg.isNotBlank()) {
+            script.targetPackage = foregroundPkg
+            TapLog.i("Record", "app alvo vinculado: $foregroundPkg")
+        }
         ScriptRepo(svc).save(script)
         onSaved(script)
-        Overlays.toast(svc, "${steps.size} passos salvos")
+        Overlays.toast(
+            svc,
+            if (script.targetPackage.isBlank()) "${steps.size} passos salvos"
+            else "${steps.size} passos · abre ${AppPicker.labelFor(svc, script.targetPackage)}"
+        )
     }
 
     /** Descarta a gravação em andamento sem salvar (serviço caiu ou usuário cancelou). */
@@ -165,8 +178,13 @@ class RecordOverlay(
      * baixo nativamente e a posição vem dos limites do nó clicado.
      */
     fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (finished || !capturing || paused || captureTouches) return
         val type = event?.eventType ?: return
+        // Vale nos dois modos: guarda o app que está na frente para vincular ao script.
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString().orEmpty()
+            if (pkg.isNotBlank() && pkg != svc.packageName) foregroundPkg = pkg
+        }
+        if (captureTouches || finished || !capturing || paused) return
         if (type != AccessibilityEvent.TYPE_VIEW_CLICKED &&
             type != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         ) return
@@ -265,9 +283,16 @@ class RecordOverlay(
     private fun dp(v: Float): Int = (v * density).toInt()
 
     /**
-     * Tira o toque da camada, espera um frame para o sistema aplicar o novo layout e
-     * reenvia o gesto. O callback passa por um token: só o primeiro disparo (sistema ou
-     * watchdog) libera a fila.
+     * Reenvia o gesto mantendo a camada **tocável**.
+     *
+     * É isso que faz o toque injetado atravessar para o app de baixo: o overlay de
+     * acessibilidade é *trusted* e o gesto chega aos dois. Quando a camada virava
+     * `FLAG_NOT_TOUCHABLE` antes de injetar, o app de baixo parava de receber o toque
+     * (regressão da 1.1.1). O gesto que volta para cá é descartado pelo filtro de eco,
+     * então ele não vira um segundo passo.
+     *
+     * O callback passa por um token: só o primeiro disparo (sistema ou watchdog)
+     * libera a fila.
      */
     private fun processQueue() {
         if (finished || paused || !capturing || busy) return
@@ -283,37 +308,24 @@ class RecordOverlay(
         }
         relayX = start.first
         relayY = start.second
-        setTouchable(false)
         val token = ++relayToken
         var delivered = false
         val done: (Boolean) -> Unit = { ok ->
             if (!delivered && token == relayToken) {
                 delivered = true
                 busy = false
-                setTouchable(!finished && capturing && !paused)
                 TapLog.d("Record", "gesto reenviado ok=$ok · fila=${pending.size}")
                 processQueue()
             }
         }
         main.postDelayed({ done(false) }, dur + RELAY_TIMEOUT_MS)
-        // O window manager só aplica o novo "não recebe toque" no próximo ciclo de
-        // entrada; injetar antes disso fazia o gesto voltar para esta camada e ser
-        // gravado de novo (cada toque virava dois passos). Espera dois frames.
-        afterFrames(RELAY_FRAMES) {
-            if (finished || token != relayToken) return@afterFrames
-            relayEchoUntil = SystemClock.uptimeMillis() + dur + ECHO_GRACE_MS
+        // Um ciclo de entrada depois do ACTION_UP: o gesto do usuário já terminou e o
+        // injetado não se mistura com ele.
+        main.postDelayed({
+            if (finished || token != relayToken) return@postDelayed
+            relayEchoUntil = SystemClock.uptimeMillis() + ECHO_WINDOW_MS
             replay(job, dur, done)
-        }
-    }
-
-    /** Executa [action] depois de [frames] quadros desenhados (ou já, sem a camada). */
-    private fun afterFrames(frames: Int, action: () -> Unit) {
-        val v = capture
-        if (v == null || frames <= 0 || !v.isAttachedToWindow) {
-            action()
-            return
-        }
-        v.postOnAnimation { afterFrames(frames - 1, action) }
+        }, RELAY_GAP_MS)
     }
 
     private fun replay(job: RecJob, durationMs: Long, onDone: (Boolean) -> Unit) {
@@ -503,10 +515,10 @@ class RecordOverlay(
     }
 
     companion object {
-        /** Quadros que o window manager leva para aplicar o "não recebe toque". */
-        private const val RELAY_FRAMES = 2
-        /** Janela em que um toque no ponto injetado é tratado como eco. */
-        private const val ECHO_GRACE_MS = 80L
+        /** Intervalo entre o fim do toque do usuário e a injeção do gesto. */
+        private const val RELAY_GAP_MS = 16L
+        /** Janela (a partir da injeção) em que um toque no mesmo ponto é eco. */
+        private const val ECHO_WINDOW_MS = 150L
         /** Tolerância (dp) para reconhecer o eco do próprio gesto. */
         private const val ECHO_SLOP_DP = 3f
         /** Se o sistema não chamar o callback do gesto, a fila é liberada. */

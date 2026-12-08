@@ -1,4 +1,4 @@
-# TapFlow 1.1.0 — lista de testes no aparelho
+# TapFlow 1.1.2 — lista de testes no aparelho
 
 Aparelho: Samsung SM-S916B (Android 17). App instalado como **TapFlow** (`br.com.tapflow`).
 Marque cada item; os que falharem viram bug com o número do item.
@@ -158,7 +158,16 @@ Marque cada item; os que falharem viram bug com o número do item.
 91. Gravar **um único toque** no meio da tela → contador = 1 e o editor mostra **1 passo** (o bug da 1.1.0 gravava o eco do gesto reenviado: cada toque virava 2).
 92. Gravar 1 toque + 1 swipe → contador = 2 e o editor mostra 2 passos, com as coordenadas dos pares **diferentes** entre si.
 93. Gravar 5 toques em botões diferentes → contador = 5, o app de baixo recebe os 5 e nenhum passo aparece repetido.
-94. Se aparecer duplicação, o log (`files/logs/tapflow.log`) mostra `eco do gesto reenviado descartado` — se aparecer muito, o campo `RELAY_FRAMES` em `RecordOverlay.kt` pode ir para 3.
+94. Se aparecer duplicação, o log (`files/logs/tapflow.log`) mostra `eco do gesto reenviado descartado`; a segunda rede aparece como `toque repetido descartado` (dedupe de 120 ms / 3 px no `Recorder`).
+
+## 19. Toque chegando no app de baixo + app vinculado (1.1.2)
+
+95. **Regressão da 1.1.1:** gravar 3 toques na calculadora → os 3 dígitos aparecem **e** o contador mostra 3 (na 1.1.1 o contador ficava certo mas o app de baixo não recebia mais o toque).
+96. Gravar 1 toque + 1 swipe no app de baixo → o app reage aos dois e o editor mostra 2 passos.
+97. Gravar abrindo a **Calculadora**, depois abrir o **YouTube** e tocar → ao parar, o aviso mostra a quantidade de passos e o nome do app vinculado; o script na tela inicial mostra `· abre <app>`.
+98. Com o app vinculado, tocar **▶** no script a partir da tela inicial → o TapFlow abre o app vinculado, espera ele aparecer e só então começa os passos (o log mostra `abrindo app alvo` e `app alvo na frente`).
+99. Editor → **Configurar execução** → **App alvo** → escolher outro app → o botão passa a mostrar o **nome** do app (não o pacote) e o cabeçalho mostra `· abre <app>`; desmarcar para **Nenhum** mantém o script sem abrir app.
+100. Rodar um script cujo app vinculado foi desinstalado → aviso `O app vinculado não está instalado` e os passos não são disparados no app errado.
 
 ## Como reportar um problema
 
