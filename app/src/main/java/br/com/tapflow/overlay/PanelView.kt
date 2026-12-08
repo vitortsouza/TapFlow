@@ -78,10 +78,23 @@ class PanelView(context: Context) : View(context) {
 
     private fun dp(v: Float): Float = v * density * (settings.panelScale / 100f)
 
+    private val vertical get() = settings.panelVertical
+
     // 48 dp de altura: alvo mínimo recomendado para toque
-    private val expandedW get() = dp(252f)
-    private val expandedH get() = dp(48f)
-    private val bubbleSize get() = dp(48f)
+    private val expandedLong get() = dp(252f)
+    private val expandedShort get() = dp(48f)
+    private val expandedW get() = if (vertical) expandedShort else expandedLong
+    private val expandedH get() = if (vertical) expandedLong else expandedShort
+    private val bubbleSize get() = expandedShort
+
+    // posições verticais (espelham as horizontais)
+    private val playY get() = dp(20f)
+    private val recordY get() = dp(58f)
+    private val stopY get() = dp(96f)
+    private val eyeY get() = dp(134f)
+    private val closeY get() = dp(172f)
+    private val collapseY get() = dp(206f)
+    private val counterY get() = dp(232f)
 
     /** Centros horizontais dos botões, em dp escalado. */
     private val playX get() = dp(20f)
@@ -105,7 +118,7 @@ class PanelView(context: Context) : View(context) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
-        val r = h / 2f
+        val r = (if (vertical) w else h) / 2f
 
         bgPaint.color = if (state.running) 0xF01A2A24.toInt() else 0xE6101014.toInt()
         canvas.drawRoundRect(RectF(0f, 0f, w, h), r, r, bgPaint)
@@ -117,6 +130,45 @@ class PanelView(context: Context) : View(context) {
                 val p = state.index.toFloat() / state.total.coerceAtLeast(1)
                 canvas.drawArc(RectF(dp(2f), dp(2f), w - dp(2f), h - dp(2f)), -90f, 360f * p, false,
                     progressPaint.apply { style = Paint.Style.STROKE; strokeWidth = dp(2f) })
+            }
+            return
+        }
+
+        if (vertical) {
+            val cx = w / 2f
+            drawPlayPause(canvas, cx, playY, dp(8f))
+            drawRecord(canvas, cx, recordY)
+            canvas.drawRoundRect(
+                RectF(cx - dp(6f), stopY - dp(6f), cx + dp(6f), stopY + dp(6f)),
+                dp(1.5f), dp(1.5f), fgPaint
+            )
+            drawEye(canvas, cx, eyeY, state.pointsVisible)
+            drawClose(canvas, cx, closeY)
+
+            val cp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(1.6f)
+                color = 0xFF8E8E9C.toInt()
+            }
+            canvas.drawLine(cx - dp(5f), collapseY - dp(2f), cx, collapseY + dp(4f), cp)
+            canvas.drawLine(cx, collapseY + dp(4f), cx + dp(5f), collapseY - dp(2f), cp)
+
+            if (state.counter.isNotEmpty()) {
+                canvas.save()
+                canvas.rotate(90f, cx, counterY)
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(state.counter, cx, counterY + dp(4.5f), textPaint)
+                canvas.restore()
+            }
+
+            if (state.running) {
+                val inset = dp(6f)
+                val barH = h - inset * 2
+                val barX = w - dp(2.5f)
+                canvas.drawRect(barX, inset, barX + dp(1.6f), inset + barH, trackPaint)
+                canvas.drawRect(barX, inset, barX + dp(1.6f),
+                    inset + barH * state.index.coerceAtMost(state.total).toFloat() /
+                        state.total.coerceAtLeast(1), progressPaint)
             }
             return
         }
@@ -251,7 +303,8 @@ class PanelView(context: Context) : View(context) {
     private fun hit(x: Float, y: Float): Action {
         if (collapsed) return Action.EXPAND
         val dpi = settings.panelScale / 100f
-        val px = x / (density * dpi)
+        val pos = if (vertical) y else x
+        val px = pos / (density * dpi)
         return when {
             px < 39f -> Action.PLAY_PAUSE
             px < 77f -> Action.RECORD

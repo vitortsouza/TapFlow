@@ -110,10 +110,18 @@ class PanelOverlay(private val ctx: Context) {
     private fun applySize(pill: PanelView) {
         val p = lp ?: return
         val scale = settings.panelScale / 100f
-        val side = dp(((if (pill.collapsed) 48f else 252f) * scale).toInt())
-        val height = dp((48f * scale).toInt())
-        p.width = side
-        p.height = height
+        val longSide = dp((252f * scale).toInt())
+        val shortSide = dp((48f * scale).toInt())
+        if (pill.collapsed) {
+            p.width = shortSide
+            p.height = shortSide
+        } else if (settings.panelVertical) {
+            p.width = shortSide
+            p.height = longSide
+        } else {
+            p.width = longSide
+            p.height = shortSide
+        }
         root?.let { runCatching { wm.updateViewLayout(it, p) } }
     }
 

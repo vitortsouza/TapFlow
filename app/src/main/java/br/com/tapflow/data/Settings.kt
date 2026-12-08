@@ -29,6 +29,10 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("panelCollapsed", false)
         set(v) = p.edit().putBoolean("panelCollapsed", v).apply()
 
+    var panelVertical: Boolean
+        get() = p.getBoolean("panelVertical", false)
+        set(v) = p.edit().putBoolean("panelVertical", v).apply()
+
     var panelScale: Int
         get() = p.getInt("panelScale", 100)
         set(v) = p.edit().putInt("panelScale", v.coerceIn(80, 130)).apply()

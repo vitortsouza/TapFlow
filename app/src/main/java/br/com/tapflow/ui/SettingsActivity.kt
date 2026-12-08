@@ -88,13 +88,19 @@ class SettingsActivity : Activity() {
         })
         panelCard.addView(Ui.spacer(this, 6f))
         panelCard.addView(slider("Tamanho do painel", "${settings.panelScale}%", 80, 130, settings.panelScale - 80) { v ->
-            settings.panelScale = 80 + v
+            settings.panelScale = v
+            Overlays.hidePanel()
+            Overlays.showPanel()
+        })
+        panelCard.addView(Ui.spacer(this, 6f))
+        panelCard.addView(checkBox("Painel vertical", settings.panelVertical) { on ->
+            settings.panelVertical = on
             Overlays.hidePanel()
             Overlays.showPanel()
         })
         panelCard.addView(slider("Recolher após", "${settings.autoCollapseMs / 1000} s", 2, 20,
             ((settings.autoCollapseMs / 1000).toInt() - 2).coerceIn(0, 18)) { v ->
-            settings.autoCollapseMs = (v + 2) * 1000L
+            settings.autoCollapseMs = v * 1000L
         })
         root.addView(panelCard, Ui.matchWrap())
         root.addView(Ui.spacer(this, 12f))
@@ -108,7 +114,7 @@ class SettingsActivity : Activity() {
         })
         pinCard.addView(Ui.spacer(this, 6f))
         pinCard.addView(slider("Opacidade dos pinos", "${settings.pointOpacity}%", 20, 100, settings.pointOpacity - 20) { v ->
-            settings.pointOpacity = 20 + v
+            settings.pointOpacity = v
         })
         root.addView(pinCard, Ui.matchWrap())
         root.addView(Ui.spacer(this, 12f))
@@ -123,7 +129,7 @@ class SettingsActivity : Activity() {
             settings.jitterPosPx = v
         })
         execCard.addView(slider("Velocidade", "${settings.speedPct}%", 50, 300, (settings.speedPct - 50).coerceIn(0, 250)) { v ->
-            settings.speedPct = v + 50
+            settings.speedPct = v
         })
         execCard.addView(Ui.spacer(this, 6f))
         execCard.addView(checkBox("Modo silencioso (sem avisos)", settings.silentMode) { on ->
