@@ -1,4 +1,4 @@
-# TapFlow 1.1.3 — lista de testes no aparelho
+# TapFlow 1.3.0 — lista de testes no aparelho
 
 Aparelho: Samsung SM-S916B (Android 17). App instalado como **TapFlow** (`br.com.tapflow`).
 Marque cada item; os que falharem viram bug com o número do item.
@@ -175,6 +175,44 @@ Marque cada item; os que falharem viram bug com o número do item.
 102. Gravar 1 tap + 1 swipe no app de baixo → o app reage aos dois, o editor mostra 2 passos e nenhum passo duplicado.
 103. Se o app de baixo ainda não receber algum toque, o log mostra `eco do gesto reenviado descartado (camada ainda tocável)` seguido de `gesto voltou para a camada · reenviando (2ª tentativa)`; se chegar em 4 tentativas, o log mostra `não chegou no app` — relatá-lo, porque significa que o sistema demorou mais que ~800 ms para aplicar o flag.
 104. Durante a gravação normal, o app de baixo responde com atraso pequeno (dezenas de ms); toques muito rápidos (mais de ~5 por segundo) podem não ser gravados, porque a camada fica sem toque enquanto o gesto é injetado.
+
+## 21. Sincronização online (1.2.0+)
+
+105. Abrir **Sincronização online** → informar URL do servidor → criar conta com email e senha (≥6) → mensagem "Conta criada" e status "Conectado".
+106. Fazer login com conta existente → status "Conectado como <email>".
+107. Com pelo menos 1 script local, tocar **Sincronizar agora** → status "Sync OK: N enviados, M recebidos" e toast com contadores.
+108. Abrir o mesmo app em outro aparelho (ou limpar dados e relogar) → sincronizar → os scripts aparecem.
+109. Editar um script em um aparelho, sincronizar nos dois → a versão mais recente (updatedAt) vence.
+110. Tocar **Sair da conta** → status "Desconectado"; sincronizar sem login mostra "Configure servidor e faça login primeiro".
+
+## 22. Reordenação manual de scripts (1.2.1+)
+
+111. Na lista, usar os botões Subir/Descer (ou arrastar) em um script → a ordem muda e persiste após fechar/abrir o app.
+112. Mover um script para o topo e para o final → aparece nas extremidades da lista.
+113. Rodar após reordenar → a execução segue a nova ordem? (reordenação afeta apenas a lista; a execução segue o script selecionado).
+
+## 23. Painel X para execução (1.3.0)
+
+114. Com o painel aberto, tocar no **X** → inicia a execução do script selecionado **e** fecha o painel.
+115. Após fechar pelo X, o painel pode ser reaberto em Ajustes → Mostrar painel.
+
+## 24. Barra de gravação móvel e Desfazer (1.3.0)
+
+116. Durante a gravação, a barra vermelha pode ser **arrastada** para outra posição e permanece lá.
+117. Tocar **Desfazer** durante a gravação → o último passo gravado é removido e o contador diminui.
+118. Desfazer até zerar passos → o script fica vazio (ou não é salvo ao parar, conforme implementação).
+
+## 25. Aninhamento de scripts — passo "Executar script" (1.3.0)
+
+119. No editor, **＋ Passo → Executar script** → escolher um script existente e repetições (repeat) → o passo entra na lista.
+120. Rodar o script pai → os passos do script filho são executados na sequência, repeat vezes.
+121. Aninhar um script em si mesmo (ou cadeia >5 níveis) → não trava; o log mostra "aninhamento maximo atingido" e a execução para o ramo.
+122. Script filho inexistente ou vazio → toast "Script aninhado nao encontrado" e a execução segue.
+
+## 26. App alvo sem reabrir seleção (1.3.0)
+
+123. Editor → **Configurar execução → App alvo** → escolher um app → o botão passa a mostrar o **nome** do app e o cabeçalho mostra `· abre <app>` sem reabrir o diálogo.
+124. Desmarcar para **Nenhum** → o script fica sem abrir app e o cabeçalho perde `· abre`.
 
 ## Como reportar um problema
 
