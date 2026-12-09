@@ -1,6 +1,6 @@
 # TapFlow — documentação de continuidade
 
-> Última atualização: 08/12/2026 · versão **1.2.1 (8)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual de scripts.
+> Última atualização: 09/12/2026 · versão **1.3.0 (9)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual + painel X para execução, barra de gravação móvel/desfazer, aninhamento de scripts.
 
 Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) consiga retomar o projeto sem reler o histórico da conversa.
 
