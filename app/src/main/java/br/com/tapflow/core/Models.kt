@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class StepType { TAP, LONG_PRESS, SWIPE, WAIT }
+enum class StepType { TAP, LONG_PRESS, SWIPE, WAIT, RUN_SCRIPT }
 
 /** Um passo de um script. Coordenadas normalizadas (0..1) em relação à tela. */
 data class Step(
@@ -21,7 +21,11 @@ data class Step(
     /** Quantidade de dedos do gesto (1 ou 2). */
     var fingers: Int = 1,
     /** Segundo dedo (P2), mesmo formato de [path]. */
-    var path2: MutableList<Float> = mutableListOf()
+    var path2: MutableList<Float> = mutableListOf(),
+    /** Id do script a executar quando type == RUN_SCRIPT. */
+    var scriptId: String = "",
+    /** Quantas vezes repetir o script aninhado (1 = uma vez). */
+    var repeat: Int = 1
 ) {
     val isSwipe: Boolean get() = type == StepType.SWIPE
 
@@ -30,6 +34,7 @@ data class Step(
         StepType.LONG_PRESS -> "Toque longo"
         StepType.SWIPE -> "Deslizar"
         StepType.WAIT -> "Espera"
+        StepType.RUN_SCRIPT -> "Executar script"
     }
 
     fun totalMs(): Long = delayMs + when (type) {
@@ -56,6 +61,8 @@ data class Step(
             put("fingers", fingers)
             if (path2.isNotEmpty()) put("path2", JSONArray(path2.map { it.toDouble() }))
         }
+        put("scriptId", scriptId)
+        put("repeat", repeat)
     }
 
     companion object {
@@ -76,6 +83,8 @@ data class Step(
             o.optJSONArray("path2")?.let { arr ->
                 for (i in 0 until arr.length()) step.path2.add(arr.optDouble(i, 0.0).toFloat())
             }
+            step.scriptId = o.optString("scriptId", "")
+            step.repeat = o.optInt("repeat", 1).coerceAtLeast(1)
             return step
         }
     }

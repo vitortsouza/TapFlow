@@ -220,8 +220,31 @@ object Player {
     private fun Long.scaled(speedPct: Int): Long =
         if (speedPct == 100 || this <= 0) this else (this * 100.0 / speedPct).toLong()
 
-    private suspend fun perform(svc: TapService, step: Step, script: Script, settings: Settings) {
+    private suspend fun perform(svc: TapService, step: Step, script: Script, settings: Settings, depth: Int = 0) {
         when (step.type) {
+            StepType.RUN_SCRIPT -> {
+                if (depth >= 5) {
+                    TapLog.d("Player", "aninhamento maximo atingido")
+                    return
+                }
+                val ctx = appCtx
+                if (ctx == null) return
+                val sub = ScriptRepo(ctx).get(step.scriptId)
+                if (sub == null || sub.steps.isEmpty()) {
+                    Overlays.toast(appCtx ?: ctx, "Script aninhado nao encontrado")
+                    return
+                }
+                val times = step.repeat.coerceAtLeast(1)
+                for (c in 1..times) {
+                    if (!_state.value.running) break
+                    for (s in sub.steps) {
+                        if (!_state.value.running) break
+                        waitWhilePaused()
+                        perform(svc, s, sub, settings, depth + 1)
+                    }
+                }
+                return
+            }
             StepType.WAIT -> return
             StepType.SWIPE -> {
                 val pts = swipePoints(step, svc, script, settings)
