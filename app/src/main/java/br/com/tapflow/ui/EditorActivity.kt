@@ -335,12 +335,13 @@ class EditorActivity : Activity() {
         col.addView(Ui.tv(ctx, "Variação de posição (px) · 0–40", 12f, Ui.MUTED))
         col.addView(jitterPosField, Ui.matchWrap())
         col.addView(Ui.spacer(ctx, 10f))
-        val targetBtn = Ui.btn(ctx, "App alvo: ${AppPicker.labelFor(ctx, script.targetPackage)}") {
+        var targetBtn: android.widget.TextView? = null
+        targetBtn = Ui.btn(ctx, "App alvo: ${AppPicker.labelFor(ctx, script.targetPackage)}") {
             AppPicker.show(this, script.targetPackage) { app ->
                 script.targetPackage = app?.packageName ?: ""
                 repo.save(script)
                 updateHeader()
-                targetBtn.text = "App alvo: ${AppPicker.labelFor(ctx, script.targetPackage)}"
+                targetBtn?.text = "App alvo: ${AppPicker.labelFor(ctx, script.targetPackage)}"
             }
         }
         col.addView(targetBtn, Ui.matchWrap())
