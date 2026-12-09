@@ -65,6 +65,7 @@ class RecordOverlay(
     private var capture: CaptureView? = null
     private var captureLp: WindowManager.LayoutParams? = null
     private var bar: BarView? = null
+    private var barLp: WindowManager.LayoutParams? = null
     private var finished = false
     private var paused = false
     private var capturing = false
@@ -110,13 +111,15 @@ class RecordOverlay(
         }
 
         val b = BarView()
+        val barW = dp(380f)
         val bp = WindowManager.LayoutParams(
-            dp(300f), dp(54f),
+            barW, dp(54f),
             Overlays.overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.START
+            x = (svc.resources.displayMetrics.widthPixels - barW) / 2
             y = dp(60f)
         }
         if (!runCatching { wm.addView(b, bp) }.isSuccess) {
@@ -125,6 +128,7 @@ class RecordOverlay(
             return
         }
         bar = b
+        barLp = bp
         // Sempre registra: no modo overlay a ponte só serve para saber qual app está
         // na frente (vínculo automático do app alvo).
         RecordBridge.set(this)
@@ -272,6 +276,7 @@ class RecordOverlay(
         capture = null
         captureLp = null
         bar = null
+        barLp = null
     }
 
     /** Liga/desliga o consumo de toque sem recriar a janela. */
@@ -286,6 +291,24 @@ class RecordOverlay(
         if (p.flags == want) return
         p.flags = want
         runCatching { wm.updateViewLayout(c, p) }
+    }
+
+    private fun moveBar(dx: Float, dy: Float) {
+        val p = barLp ?: return
+        val sw = svc.resources.displayMetrics.widthPixels
+        val sh = svc.resources.displayMetrics.heightPixels
+        p.x = (p.x + dx.toInt()).coerceIn(0, (sw - dp(60f)).coerceAtLeast(0))
+        p.y = (p.y + dy.toInt()).coerceIn(0, (sh - dp(60f)).coerceAtLeast(0))
+        runCatching { wm.updateViewLayout(bar, p) }
+    }
+
+    private fun undoLast() {
+        if (recorder.undo()) {
+            bar?.render(BarState(true, recorder.count, "●", if (paused) "Pausado" else "Gravando", paused))
+            Overlays.toast(svc, "Último passo desfeito")
+        } else {
+            Overlays.toast(svc, "Nada para desfazer")
+        }
     }
 
     private fun dp(v: Float): Int = (v * density).toInt()
@@ -474,6 +497,9 @@ class RecordOverlay(
     private inner class BarView : View(svc) {
 
         private var state = BarState(false, 0, "3", "Abra o app que quer automatizar…", false)
+        private var lastX = 0f
+        private var lastY = 0f
+        private var dragging = false
         private fun dpf(v: Float): Float = v * density
 
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF01A1014.toInt() }
@@ -505,8 +531,10 @@ class RecordOverlay(
 
         private val stopW get() = dpf(56f)
         private val pauseW get() = dpf(84f)
+        private val undoW get() = dpf(92f)
         private val stopLeft get() = width - dpf(10f) - stopW
         private val pauseLeft get() = stopLeft - dpf(8f) - pauseW
+        private val undoLeft get() = pauseLeft - dpf(8f) - undoW
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
@@ -524,6 +552,12 @@ class RecordOverlay(
             )
             canvas.drawText(state.label, dpf(48f), cy + dpf(4f), sub)
 
+            val uh = dpf(32f)
+            val uTop = cy - uh / 2f
+            canvas.drawRoundRect(RectF(undoLeft, uTop, undoLeft + undoW, uTop + uh), dpf(16f), dpf(16f), holdPaint)
+            val uw = holdText.measureText("Desfazer")
+            canvas.drawText("Desfazer", undoLeft + (undoW - uw) / 2f, cy + dpf(4f), holdText)
+
             val ph = dpf(32f)
             val pTop = cy - ph / 2f
             canvas.drawRoundRect(RectF(pauseLeft, pTop, pauseLeft + pauseW, pTop + ph), dpf(16f), dpf(16f), holdPaint)
@@ -539,14 +573,48 @@ class RecordOverlay(
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.actionMasked == MotionEvent.ACTION_UP) {
-                if (event.x >= stopLeft) {
-                    TapLog.i("Record", "parar pela barra")
-                    finish()
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    dragging = false
                     return true
                 }
-                if (event.x >= pauseLeft && event.x < pauseLeft + pauseW) {
-                    togglePause()
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - lastX
+                    val dy = event.rawY - lastY
+                    if (!dragging && (kotlin.math.abs(dx) > 10f * density || kotlin.math.abs(dy) > 10f * density)) {
+                        dragging = true
+                    }
+                    if (dragging) {
+                        moveBar(dx, dy)
+                        lastX = event.rawX
+                        lastY = event.rawY
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (dragging) {
+                        dragging = false
+                        return true
+                    }
+                    if (event.x >= stopLeft) {
+                        TapLog.i("Record", "parar pela barra")
+                        finish()
+                        return true
+                    }
+                    if (event.x >= pauseLeft && event.x < pauseLeft + pauseW) {
+                        togglePause()
+                        return true
+                    }
+                    if (event.x >= undoLeft && event.x < undoLeft + undoW) {
+                        undoLast()
+                        return true
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
                     return true
                 }
             }
