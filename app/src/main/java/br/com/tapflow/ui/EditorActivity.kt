@@ -340,7 +340,7 @@ class EditorActivity : Activity() {
                 script.targetPackage = app?.packageName ?: ""
                 repo.save(script)
                 updateHeader()
-                execOptions()
+                targetBtn.text = "App alvo: ${AppPicker.labelFor(ctx, script.targetPackage)}"
             }
         }
         col.addView(targetBtn, Ui.matchWrap())
