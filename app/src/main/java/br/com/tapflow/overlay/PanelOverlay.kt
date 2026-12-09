@@ -162,6 +162,7 @@ class PanelOverlay(private val ctx: Context) {
             PanelView.Action.STOP -> Player.stop()
             PanelView.Action.EYE -> Player.togglePoints()
             PanelView.Action.CLOSE -> {
+                if (br.com.tapflow.playback.Player.state.value.running) br.com.tapflow.playback.Player.stop()
                 settings.panelEnabled = false
                 hideMenu()
                 hide()
@@ -230,6 +231,7 @@ class PanelOverlay(private val ctx: Context) {
         )
         items.add("Velocidade ${settings.speedPct}%" to { cycleSpeed(); hideMenu(); showMenu() })
         items.add("Fechar painel" to {
+            if (br.com.tapflow.playback.Player.state.value.running) br.com.tapflow.playback.Player.stop()
             settings.panelEnabled = false
             hideMenu()
             hide()
