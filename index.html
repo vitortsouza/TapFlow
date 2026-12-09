@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TapFlow — Interactive Demo</title>
+<style>
+  :root{
+    --bg:#0f1115; --card:#1a1d24; --card2:#222631; --fg:#e8eaed; --muted:#9aa0a6;
+    --accent:#4f8cff; --danger:#ff5a5a; --ok:#3ddc84; --warn:#ffb020;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#0b0d12;color:var(--fg);display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}
+  .phone{width:360px;height:720px;background:var(--bg);border-radius:28px;overflow:hidden;box-shadow:0 20px 60px #0008;position:relative;border:1px solid #2a2e38;display:flex;flex-direction:column}
+  .statusbar{height:24px;background:var(--bg);display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:11px;color:var(--muted)}
+  .appbar{height:52px;background:var(--card);display:flex;align-items:center;padding:0 14px;gap:10px;border-bottom:1px solid #2a2e38}
+  .appbar .title{font-size:18px;font-weight:600;flex:1}
+  .iconbtn{background:transparent;border:0;color:var(--fg);font-size:20px;cursor:pointer;padding:6px;border-radius:8px}
+  .iconbtn:hover{background:var(--card2)}
+  .content{flex:1;overflow:auto;padding:12px}
+  .card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:10px;border:1px solid #2a2e38}
+  .card h3{margin:0 0 8px;font-size:14px;color:var(--fg)}
+  .btn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:14px;cursor:pointer;font-weight:600}
+  .btn.secondary{background:var(--card2);color:var(--fg)}
+  .btn.danger{background:var(--danger)}
+  .btn.small{padding:6px 10px;font-size:12px}
+  .row{display:flex;gap:8px;align-items:center}
+  .col{display:flex;flex-direction:column;gap:8px}
+  .muted{color:var(--muted);font-size:12px}
+  .script-item{background:var(--card2);border-radius:10px;padding:10px;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  .script-item .name{font-weight:600;flex:1}
+  .script-item .meta{font-size:11px;color:var(--muted)}
+  .step{background:var(--card2);border-radius:8px;padding:8px;margin-bottom:6px;display:flex;align-items:center;gap:8px;font-size:13px}
+  .step .idx{width:22px;height:22px;border-radius:11px;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+  .toggle{width:40px;height:22px;background:#3a3f4b;border-radius:11px;position:relative;cursor:pointer}
+  .toggle.on{background:var(--accent)}
+  .toggle::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:9px;background:#fff;transition:.2s}
+  .toggle.on::after{left:20px}
+  .slider{width:100%}
+  .input{background:var(--card2);border:1px solid #2a2e38;color:var(--fg);border-radius:8px;padding:8px;font-size:13px;width:100%}
+  .nav{height:56px;background:var(--card);display:flex;border-top:1px solid #2a2e38}
+  .nav button{flex:1;background:transparent;border:0;color:var(--muted);font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+  .nav button.active{color:var(--accent)}
+  .toast{position:absolute;bottom:70px;left:50%;transform:translateX(-50%);background:#222631;padding:8px 14px;border-radius:8px;font-size:13px;border:1px solid #2a2e38;opacity:0;transition:.3s;pointer-events:none}
+  .toast.show{opacity:1}
+  .recbar{position:absolute;top:24px;left:0;right:0;background:#b00020;color:#fff;padding:8px 12px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+  .pin{position:absolute;width:24px;height:24px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;border:2px solid #fff}
+  .screen{display:none}.screen.active{display:block}
+  .section-title{font-size:13px;font-weight:700;margin:10px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .dialog{position:absolute;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px}
+  .dialog .box{background:var(--card);border-radius:14px;padding:16px;width:100%;max-width:320px;border:1px solid #2a2e38}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="phone" id="phone">
+  <div class="statusbar"><span>09:41</span><span>TapFlow demo</span><span>100%</span></div>
+  <div class="appbar">
+    <button class="iconbtn" id="backBtn" onclick="goBack()">‹</button>
+    <div class="title" id="title">TapFlow</div>
+    <button class="iconbtn" onclick="toast('Settings')">⚙</button>
+  </div>
+  <div class="content" id="content">
+
+    <!-- HOME -->
+    <div class="screen active" id="home">
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn" onclick="startRecord()">● Record new</button>
+        <button class="btn secondary small" onclick="toast('Imported sample.json')">⤓ Import</button>
+      </div>
+      <div class="section-title">Scripts</div>
+      <div id="scriptList"></div>
+      <div class="card" style="margin-top:6px">
+        <div class="muted">Accessibility: <b style="color:var(--ok)">active</b> · Panel: visible</div>
+      </div>
+    </div>
+
+    <!-- EDITOR -->
+    <div class="screen" id="editor">
+      <div class="card">
+        <div class="row">
+          <input class="input" id="scriptName" value="Recording 09/12 09:30" />
+          <button class="btn small secondary" onclick="toast('Renamed')">Rename</button>
+        </div>
+        <div class="muted" style="margin-top:6px">3 steps · ~2.4 s · opens Calculator</div>
+      </div>
+      <div class="section-title">Steps</div>
+      <div id="stepList"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn small" onclick="addStep()">＋ Step</button>
+        <button class="btn small secondary" onclick="toast('Recording appended')">● Record more</button>
+        <button class="btn small secondary" onclick="openConfig()">Configure run</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn small secondary" onclick="undo()">Undo</button>
+        <button class="btn small secondary" onclick="redo()">Redo</button>
+        <button class="btn small danger" onclick="toast('Deleted')">Delete script</button>
+      </div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div class="screen" id="settings">
+      <div class="card">
+        <h3>Accessibility service</h3>
+        <div class="row"><span class="muted">TapFlow accessibility</span><span style="color:var(--ok)">✓ active</span></div>
+      </div>
+      <div class="card">
+        <h3>Panel</h3>
+        <div class="row"><span>Show panel</span><div class="toggle on" onclick="this.classList.toggle('on')"></div></div>
+        <div class="row"><span>Panel size</span><input type="range" class="slider" min="1" max="3" value="2"/></div>
+        <div class="row"><span>Collapse after (s)</span><input type="range" class="slider" min="2" max="10" value="5"/></div>
+      </div>
+      <div class="card">
+        <h3>Playback</h3>
+        <div class="row"><span>Show clicks (pins)</span><div class="toggle on" onclick="this.classList.toggle('on')"></div></div>
+        <div class="row"><span>Pin opacity</span><input type="range" class="slider" min="10" max="100" value="80"/></div>
+        <div class="row"><span>Speed %</span><input type="range" class="slider" min="50" max="200" value="100"/></div>
+        <div class="row"><span>Silent mode</span><div class="toggle" onclick="this.classList.toggle('on')"></div></div>
+      </div>
+      <div class="card">
+        <h3>Battery</h3>
+        <button class="btn small secondary" onclick="toast('Opened battery settings')">No restrictions</button>
+      </div>
+    </div>
+
+    <!-- SYNC -->
+    <div class="screen" id="sync">
+      <div class="card">
+        <h3>Server</h3>
+        <div class="muted">Server URL</div>
+        <input class="input" placeholder="https://your-server.example.com" value="https://your-server.example.com" />
+      </div>
+      <div class="card">
+        <h3>Account</h3>
+        <div class="muted">Email</div>
+        <input class="input" placeholder="email@example.com" />
+        <div class="muted" style="margin-top:6px">Password</div>
+        <input class="input" type="password" placeholder="min. 6 chars" />
+        <div class="row" style="margin-top:8px">
+          <button class="btn small" onclick="toast('Login OK (demo)')">Sign in</button>
+          <button class="btn small secondary" onclick="toast('Account created (demo)')">Create account</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Sync</h3>
+        <button class="btn" onclick="toast('Sync OK: 3 sent, 1 received (demo)')">Sync now (↑↓)</button>
+        <div style="margin-top:8px"><button class="btn small danger" onclick="toast('Disconnected (demo)')">Sign out</button></div>
+      </div>
+      <div class="muted">Status: Connected as demo@example.com (demo)</div>
+    </div>
+
+    <!-- CONFIG DIALOG -->
+    <div class="dialog hidden" id="configDlg">
+      <div class="box">
+        <h3 style="margin:0 0 10px">Configure run</h3>
+        <div class="muted">Interval between cycles (ms)</div>
+        <input class="input" value="1000" />
+        <div class="muted" style="margin-top:6px">Repetitions (0 = infinite)</div>
+        <input class="input" value="0" />
+        <div class="muted" style="margin-top:6px">Target app</div>
+        <select class="input"><option>None</option><option selected>Calculator</option><option>YouTube</option></select>
+        <div class="muted" style="margin-top:6px">Time variation %</div>
+        <input class="input" value="20" />
+        <div class="row" style="margin-top:10px">
+          <button class="btn small" onclick="closeConfig()">Save</button>
+          <button class="btn small secondary" onclick="closeConfig()">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- recording bar (hidden by default) -->
+  <div class="recbar hidden" id="recbar">
+    <span>🔴 REC</span><span id="reccount">0</span>
+    <button class="btn small secondary" style="margin-left:auto" onclick="undoRec()">Undo</button>
+    <button class="btn small" onclick="stopRec()">Stop</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="nav">
+    <button onclick="show('home')" class="active" id="nav-home">🏠<br>Home</button>
+    <button onclick="show('editor')" id="nav-editor">✏️<br>Editor</button>
+    <button onclick="show('settings')" id="nav-settings">⚙️<br>Settings</button>
+    <button onclick="show('sync')" id="nav-sync">☁️<br>Sync</button>
+  </div>
+</div>
+
+<script>
+const scripts = [
+  {name:'Recording 09/12 09:30', steps:3, dur:'2.4 s', target:'Calculator'},
+  {name:'Login flow', steps:8, dur:'6.1 s', target:'none'},
+  {name:'Photo zoom', steps:5, dur:'3.0 s', target:'Photos'},
+];
+const steps = [
+  {type:'Tap', detail:'(0.42, 0.31) delay 300 ms'},
+  {type:'Swipe', detail:'(0.20,0.50)→(0.80,0.50) 400 ms'},
+  {type:'Long press', detail:'(0.50, 0.70) hold 800 ms'},
+];
+
+let currentScreen='home';
+let recording=false, recCount=0;
+
+function show(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));
+  const nb=document.getElementById('nav-'+id); if(nb) nb.classList.add('active');
+  currentScreen=id;
+  const titles={home:'TapFlow',editor:'Editor',settings:'Settings',sync:'Sync'};
+  document.getElementById('title').textContent=titles[id]||'TapFlow';
+  document.getElementById('backBtn').style.visibility = (id==='home')?'hidden':'visible';
+}
+function goBack(){ show('home'); }
+
+function renderScripts(){
+  const el=document.getElementById('scriptList');
+  el.innerHTML=scripts.map((s,i)=>`
+    <div class="script-item">
+      <div style="flex:1">
+        <div class="name">${s.name}</div>
+        <div class="meta">${s.steps} steps · ${s.dur}${s.target!=='none'?' · opens '+s.target:''}</div>
+      </div>
+      <button class="btn small" onclick="runScript(${i})">▶</button>
+      <button class="btn small secondary" onclick="openEditor(${i})">Edit</button>
+    </div>`).join('');
+}
+function runScript(i){
+  toast('Running: '+scripts[i].name);
+  // show a pin
+  const p=document.createElement('div'); p.className='pin'; p.style.left='40%'; p.style.top='35%'; p.textContent='1';
+  document.getElementById('phone').appendChild(p);
+  setTimeout(()=>p.remove(),1200);
+}
+function openEditor(i){ show('editor'); toast('Opened '+scripts[i].name); }
+
+function renderSteps(){
+  const el=document.getElementById('stepList');
+  el.innerHTML=steps.map((s,i)=>`
+    <div class="step">
+      <div class="idx">${i+1}</div>
+      <div style="flex:1">
+        <div style="font-weight:600">${s.type}</div>
+        <div class="muted">${s.detail}</div>
+      </div>
+      <button class="btn small secondary" onclick="toast('Edit step ${i+1}')">Edit</button>
+    </div>`).join('');
+}
+function addStep(){
+  steps.push({type:'Tap',detail:'(0.50, 0.50) delay 200 ms'});
+  renderSteps();
+  toast('Step added');
+}
+function undo(){ toast('Undo'); }
+function redo(){ toast('Redo'); }
+function openConfig(){ document.getElementById('configDlg').classList.remove('hidden'); }
+function closeConfig(){ document.getElementById('configDlg').classList.add('hidden'); toast('Saved'); }
+
+function startRecord(){
+  recording=true; recCount=0;
+  document.getElementById('reccount').textContent='0';
+  document.getElementById('recbar').classList.remove('hidden');
+  toast('Recording started (demo)');
+}
+function stopRec(){
+  recording=false;
+  document.getElementById('recbar').classList.add('hidden');
+  toast(recCount+' steps saved (demo)');
+}
+function undoRec(){
+  if(recCount>0){ recCount--; document.getElementById('reccount').textContent=recCount; toast('Undone'); }
+  else toast('Nothing to undo');
+}
+// simulate counting during recording
+setInterval(()=>{ if(recording){ recCount++; document.getElementById('reccount').textContent=recCount; } },1500);
+
+function toast(msg){
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),1800);
+}
+
+renderScripts();
+renderSteps();
+show('home');
+</script>
+</body>
+</html>

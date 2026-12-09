@@ -1,5 +1,7 @@
 # TapFlow — clique automático com gravação de passos
 
+> **Interactive demo:** https://vitortsouza.github.io/TapFlow/ (deployed by GitHub Actions)
+
 App Android (sem root, offline) que **grava** toques e gestos em qualquer app, **edita** os passos e **reproduz** com o mesmo timing.
 
 - **Pacote:** `br.com.tapflow`
