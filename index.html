@@ -1,288 +1,460 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>TapFlow — Interactive Demo</title>
+<title>TapFlow — Demo interativa</title>
 <style>
   :root{
-    --bg:#0f1115; --card:#1a1d24; --card2:#222631; --fg:#e8eaed; --muted:#9aa0a6;
-    --accent:#4f8cff; --danger:#ff5a5a; --ok:#3ddc84; --warn:#ffb020;
+    --bg:#101014; --card:#1b1b22; --card2:#23232c; --fg:#ededf2; --muted:#9a9aa8;
+    --accent:#5bd1a6; --danger:#ff6b6b; --line:#2a2a34; --runbg:#1a2a24;
   }
-  *{box-sizing:border-box}
-  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#0b0d12;color:var(--fg);display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}
-  .phone{width:360px;height:720px;background:var(--bg);border-radius:28px;overflow:hidden;box-shadow:0 20px 60px #0008;position:relative;border:1px solid #2a2e38;display:flex;flex-direction:column}
-  .statusbar{height:24px;background:var(--bg);display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:11px;color:var(--muted)}
-  .appbar{height:52px;background:var(--card);display:flex;align-items:center;padding:0 14px;gap:10px;border-bottom:1px solid #2a2e38}
-  .appbar .title{font-size:18px;font-weight:600;flex:1}
-  .iconbtn{background:transparent;border:0;color:var(--fg);font-size:20px;cursor:pointer;padding:6px;border-radius:8px}
-  .iconbtn:hover{background:var(--card2)}
-  .content{flex:1;overflow:auto;padding:12px}
-  .card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:10px;border:1px solid #2a2e38}
-  .card h3{margin:0 0 8px;font-size:14px;color:var(--fg)}
-  .btn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:14px;cursor:pointer;font-weight:600}
-  .btn.secondary{background:var(--card2);color:var(--fg)}
-  .btn.danger{background:var(--danger)}
-  .btn.small{padding:6px 10px;font-size:12px}
-  .row{display:flex;gap:8px;align-items:center}
-  .col{display:flex;flex-direction:column;gap:8px}
-  .muted{color:var(--muted);font-size:12px}
-  .script-item{background:var(--card2);border-radius:10px;padding:10px;margin-bottom:8px;display:flex;align-items:center;gap:8px}
-  .script-item .name{font-weight:600;flex:1}
-  .script-item .meta{font-size:11px;color:var(--muted)}
-  .step{background:var(--card2);border-radius:8px;padding:8px;margin-bottom:6px;display:flex;align-items:center;gap:8px;font-size:13px}
-  .step .idx{width:22px;height:22px;border-radius:11px;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
-  .toggle{width:40px;height:22px;background:#3a3f4b;border-radius:11px;position:relative;cursor:pointer}
-  .toggle.on{background:var(--accent)}
-  .toggle::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:9px;background:#fff;transition:.2s}
-  .toggle.on::after{left:20px}
-  .slider{width:100%}
-  .input{background:var(--card2);border:1px solid #2a2e38;color:var(--fg);border-radius:8px;padding:8px;font-size:13px;width:100%}
-  .nav{height:56px;background:var(--card);display:flex;border-top:1px solid #2a2e38}
-  .nav button{flex:1;background:transparent;border:0;color:var(--muted);font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-  .nav button.active{color:var(--accent)}
-  .toast{position:absolute;bottom:70px;left:50%;transform:translateX(-50%);background:#222631;padding:8px 14px;border-radius:8px;font-size:13px;border:1px solid #2a2e38;opacity:0;transition:.3s;pointer-events:none}
-  .toast.show{opacity:1}
-  .recbar{position:absolute;top:24px;left:0;right:0;background:#b00020;color:#fff;padding:8px 12px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
-  .pin{position:absolute;width:24px;height:24px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;border:2px solid #fff}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#07070a;color:var(--fg);display:flex;align-items:center;justify-content:center;padding:16px}
+  .phone{width:372px;height:760px;background:var(--bg);border-radius:30px;overflow:hidden;box-shadow:0 24px 70px #000b;position:relative;border:1px solid #26262f;display:flex;flex-direction:column}
+  .statusbar{height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:11px;color:var(--muted)}
+  .scroll{flex:1;overflow:auto;padding:10px 16px 96px;scrollbar-width:thin}
+  .scroll::-webkit-scrollbar{width:6px}.scroll::-webkit-scrollbar-thumb{background:#2c2c36;border-radius:3px}
   .screen{display:none}.screen.active{display:block}
-  .section-title{font-size:13px;font-weight:700;margin:10px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
-  .dialog{position:absolute;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px}
-  .dialog .box{background:var(--card);border-radius:14px;padding:16px;width:100%;max-width:320px;border:1px solid #2a2e38}
-  .hidden{display:none}
+
+  /* header */
+  .header{display:flex;align-items:center;gap:6px;margin-bottom:14px}
+  .brand{flex:1}
+  .brand h1{margin:0;font-size:27px;font-weight:800;letter-spacing:-.5px}
+  .brand p{margin:2px 0 0;font-size:12.5px;color:var(--muted)}
+  .hbtn{width:38px;height:40px;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--fg);border:0;background:transparent;cursor:pointer;border-radius:10px}
+  .hbtn:hover{background:var(--card2)}
+  .back{width:36px;height:44px;display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;background:transparent;border:0;color:var(--fg);cursor:pointer;border-radius:10px}
+  .back:hover{background:var(--card2)}
+  .title-col{flex:1;min-width:0}
+  .title-col b{display:block;font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+  .title-col span{font-size:12px;color:var(--muted)}
+  .h2{font-size:23px;font-weight:800;margin:0;flex:1}
+
+  /* generic */
+  .card{background:var(--card);border:1px solid #ffffff12;border-radius:16px;padding:14px 16px;margin-bottom:12px}
+  .card h3{margin:0 0 10px;font-size:15px;font-weight:700}
+  .row{display:flex;align-items:center;gap:10px}
+  .col{display:flex;flex-direction:column;gap:8px}
+  .muted{color:var(--muted);font-size:12.5px}
+  .sp{height:8px}
+  .divider{height:1px;background:#ffffff14;margin:10px 0}
+  .btn{border:0;border-radius:12px;padding:11px 16px;font-size:14px;font-weight:700;cursor:pointer;color:var(--fg);background:var(--card2);border:1px solid #ffffff18}
+  .btn.primary{background:var(--accent);color:#0b1512;border:0}
+  .btn.danger{background:#2a1a1e;color:var(--danger);border:1px solid #ffffff12}
+  .btn.block{display:block;width:100%}
+  .btn.sm{padding:7px 11px;font-size:12px;border-radius:10px}
+  .btn:active{transform:scale(.98)}
+
+  /* record big button */
+  .record{width:100%;border:0;border-radius:16px;background:var(--accent);color:#0b1512;font-size:17px;font-weight:800;padding:18px;cursor:pointer;margin-bottom:16px}
+  .record:active{transform:scale(.99)}
+
+  /* scripts */
+  .section-row{display:flex;align-items:baseline;gap:8px;margin:2px 0 10px}
+  .section-row b{font-size:18px;font-weight:800}
+  .section-row span{font-size:13px;color:var(--muted)}
+  .script{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid #ffffff12;border-radius:16px;padding:12px 10px 12px 14px;margin-bottom:9px;cursor:pointer;transition:.12s}
+  .script:hover{border-color:#ffffff24}
+  .script .info{flex:1;min-width:0}
+  .script .info b{display:block;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .script .info span{font-size:12px;color:var(--muted)}
+  .play{width:40px;height:40px;border-radius:20px;background:var(--accent);color:#0b1512;display:flex;align-items:center;justify-content:center;font-size:16px;border:0;cursor:pointer;flex:none}
+  .play:active{transform:scale(.94)}
+  .more{width:34px;height:40px;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--fg);background:transparent;border:0;cursor:pointer;border-radius:8px}
+  .more:hover{background:var(--card2)}
+
+  /* editor steps */
+  .step{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid #ffffff10;border-radius:12px;padding:10px 12px;margin-bottom:8px}
+  .step .idx{width:26px;height:26px;border-radius:13px;background:#2c2c38;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--accent);flex:none}
+  .step .st{flex:1;min-width:0}
+  .step .st b{font-size:13.5px}
+  .step .st div{font-size:11.5px;color:var(--muted);margin-top:1px}
+  .grip{color:var(--muted);font-size:16px;cursor:grab}
+
+  /* settings */
+  .status-line{display:flex;align-items:center;justify-content:space-between;font-size:13.5px;padding:3px 0}
+  .ok{color:var(--accent);font-weight:700}
+  .check{display:flex;align-items:center;justify-content:space-between;font-size:13.5px;padding:5px 0;cursor:pointer}
+  .toggle{width:42px;height:24px;border-radius:12px;background:#3a3a46;position:relative;transition:.18s;flex:none}
+  .toggle.on{background:var(--accent)}
+  .toggle::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:10px;background:#fff;transition:.18s}
+  .toggle.on::after{left:20px}
+  .slider-row{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-top:6px;gap:10px}
+  .slider-row .lbl{flex:none;width:130px}
+  .slider-row input[type=range]{flex:1;accent-color:var(--accent);height:4px}
+  .slider-row .val{width:52px;text-align:right;color:var(--muted);font-size:12px;flex:none}
+  .input{width:100%;background:var(--card2);border:1px solid #ffffff18;color:var(--fg);border-radius:10px;padding:10px 12px;font-size:13.5px;font-family:inherit}
+
+  /* floating panel */
+  .pill{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);width:252px;height:48px;background:#101014e6;border:1px solid #ffffff33;border-radius:24px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;backdrop-filter:blur(6px);cursor:grab;z-index:40;box-shadow:0 10px 30px #000a}
+  .pill.run{background:#1a2a24f0}
+  .pill .pbtn{width:24px;height:32px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;color:var(--fg);cursor:pointer;font-size:15px;padding:0}
+  .pill .pbtn.rec{color:#ff5c5c}
+  .pill .pbtn.eye{color:#ededf2}
+  .pill .pbtn.eye.off{color:#6b6b78}
+  .pill .counter{font-size:11.5px;color:var(--fg);min-width:26px;text-align:center}
+  .pill .chev{color:#8e8e9c;font-size:15px}
+  .pill.mini{width:48px;height:48px;border-radius:24px;justify-content:center;padding:0}
+
+  /* recording bar */
+  .recbar{position:absolute;left:0;right:0;top:0;background:#b00020;color:#fff;display:flex;align-items:center;gap:10px;padding:10px 14px;font-size:13px;font-weight:700;z-index:60}
+  .recbar .dot{width:10px;height:10px;border-radius:5px;background:#fff;animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.25}}
+
+  /* pin */
+  .pin{position:absolute;width:26px;height:26px;border-radius:13px;background:var(--accent);color:#0b1512;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;border:2px solid #fff;z-index:50;box-shadow:0 2px 8px #0008}
+
+  /* toast */
+  .toast{position:absolute;left:50%;bottom:92px;transform:translateX(-50%) translateY(8px);background:#26262f;color:var(--fg);border:1px solid #ffffff1a;padding:9px 16px;border-radius:10px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:70;max-width:88%;text-align:center}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* dialog / menu */
+  .overlay{position:absolute;inset:0;background:#00000088;display:none;align-items:center;justify-content:center;padding:20px;z-index:80}
+  .overlay.show{display:flex}
+  .sheet{background:var(--card);border:1px solid #ffffff18;border-radius:16px;padding:16px;width:100%;max-width:320px;max-height:80%;overflow:auto}
+  .sheet h4{margin:0 0 12px;font-size:15px;font-weight:700}
+  .menu-item{padding:12px 10px;font-size:14px;font-weight:600;border-radius:10px;cursor:pointer}
+  .menu-item:hover{background:var(--card2)}
+  .menu-item.danger{color:var(--danger)}
+  .dialog-actions{display:flex;gap:8px;margin-top:14px}
+  .dialog-actions .btn{flex:1}
+  .hidden{display:none!important}
 </style>
 </head>
 <body>
 <div class="phone" id="phone">
-  <div class="statusbar"><span>09:41</span><span>TapFlow demo</span><span>100%</span></div>
-  <div class="appbar">
-    <button class="iconbtn" id="backBtn" onclick="goBack()">‹</button>
-    <div class="title" id="title">TapFlow</div>
-    <button class="iconbtn" onclick="toast('Settings')">⚙</button>
-  </div>
-  <div class="content" id="content">
+  <div class="statusbar"><span>09:41</span><span id="stbar">TapFlow</span><span>100%</span></div>
 
+  <div class="scroll" id="scroll">
     <!-- HOME -->
     <div class="screen active" id="home">
-      <div class="row" style="margin-bottom:10px">
-        <button class="btn" onclick="startRecord()">● Record new</button>
-        <button class="btn secondary small" onclick="toast('Imported sample.json')">⤓ Import</button>
+      <div class="header">
+        <div class="brand">
+          <h1>TapFlow</h1>
+          <p>Grave seus toques uma vez. Repita quando quiser.</p>
+        </div>
+        <button class="hbtn" title="Importar" onclick="toast('Importar script (.json / .zip)')">⤓</button>
+        <button class="hbtn" title="Ajustes" onclick="go('settings')">⚙</button>
       </div>
-      <div class="section-title">Scripts</div>
+
+      <button class="record" onclick="startRecord()">●&nbsp; Gravar novo</button>
+
+      <div class="section-row"><b>Scripts</b><span id="scriptCount"></span></div>
       <div id="scriptList"></div>
+
       <div class="card" style="margin-top:6px">
-        <div class="muted">Accessibility: <b style="color:var(--ok)">active</b> · Panel: visible</div>
+        <div class="row" style="justify-content:space-between">
+          <span class="muted">Acessibilidade</span>
+          <span class="ok">✓ ativa</span>
+        </div>
+        <div class="row" style="justify-content:space-between;margin-top:4px">
+          <span class="muted">Painel flutuante</span>
+          <span class="ok">✓ visível</span>
+        </div>
       </div>
+      <p class="muted" style="text-align:center;margin:16px 0 0">Versão 1.3.0 · offline, sem anúncios</p>
     </div>
 
     <!-- EDITOR -->
     <div class="screen" id="editor">
-      <div class="card">
-        <div class="row">
-          <input class="input" id="scriptName" value="Recording 09/12 09:30" />
-          <button class="btn small secondary" onclick="toast('Renamed')">Rename</button>
+      <div class="header">
+        <button class="back" onclick="go('home')">‹</button>
+        <div class="title-col">
+          <b id="editorName" onclick="toast('Renomear script')">Gravação 09/12 09:30</b>
+          <span id="editorSub">3 passos · ~2,4 s · abre Calculadora</span>
         </div>
-        <div class="muted" style="margin-top:6px">3 steps · ~2.4 s · opens Calculator</div>
+        <button class="play" title="Testar" onclick="runScript(0)">▶</button>
+        <button class="more" onclick="editorMenu()">⋮</button>
       </div>
-      <div class="section-title">Steps</div>
+
       <div id="stepList"></div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn small" onclick="addStep()">＋ Step</button>
-        <button class="btn small secondary" onclick="toast('Recording appended')">● Record more</button>
-        <button class="btn small secondary" onclick="openConfig()">Configure run</button>
+
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn sm" onclick="addStep()">＋ Passo</button>
+        <button class="btn sm" onclick="toast('Gravando mais passos…')">● Gravar mais</button>
+        <button class="btn sm" onclick="openConfig()">Configurar execução</button>
       </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn small secondary" onclick="undo()">Undo</button>
-        <button class="btn small secondary" onclick="redo()">Redo</button>
-        <button class="btn small danger" onclick="toast('Deleted')">Delete script</button>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <button class="btn sm" onclick="toast('Desfeito')">↶ Desfazer</button>
+        <button class="btn sm" onclick="toast('Refeito')">↷ Refazer</button>
       </div>
     </div>
 
     <!-- SETTINGS -->
     <div class="screen" id="settings">
-      <div class="card">
-        <h3>Accessibility service</h3>
-        <div class="row"><span class="muted">TapFlow accessibility</span><span style="color:var(--ok)">✓ active</span></div>
+      <div class="header">
+        <button class="back" onclick="go('home')">‹</button>
+        <h2 class="h2">Ajustes</h2>
       </div>
+
       <div class="card">
-        <h3>Panel</h3>
-        <div class="row"><span>Show panel</span><div class="toggle on" onclick="this.classList.toggle('on')"></div></div>
-        <div class="row"><span>Panel size</span><input type="range" class="slider" min="1" max="3" value="2"/></div>
-        <div class="row"><span>Collapse after (s)</span><input type="range" class="slider" min="2" max="10" value="5"/></div>
+        <h3>Permissões</h3>
+        <div class="status-line"><span>Serviço de acessibilidade</span><span class="ok">✓</span></div>
+        <div class="status-line"><span>Sobrepor outros apps</span><span class="ok">✓</span></div>
+        <div class="status-line"><span>Notificações</span><span class="ok">✓</span></div>
+        <div class="sp"></div>
+        <button class="btn block" onclick="toast('Abrir acessibilidade')">Abrir acessibilidade</button>
+        <div class="sp"></div>
+        <button class="btn block" onclick="toast('Sobrepor outros apps')">Sobrepor outros apps</button>
+        <div class="sp"></div>
+        <button class="btn block" onclick="toast('Bateria: sem restrições')">Bateria: sem restrições</button>
       </div>
+
       <div class="card">
-        <h3>Playback</h3>
-        <div class="row"><span>Show clicks (pins)</span><div class="toggle on" onclick="this.classList.toggle('on')"></div></div>
-        <div class="row"><span>Pin opacity</span><input type="range" class="slider" min="10" max="100" value="80"/></div>
-        <div class="row"><span>Speed %</span><input type="range" class="slider" min="50" max="200" value="100"/></div>
-        <div class="row"><span>Silent mode</span><div class="toggle" onclick="this.classList.toggle('on')"></div></div>
+        <h3>Painel flutuante</h3>
+        <div class="check" onclick="this.querySelector('.toggle').classList.toggle('on')"><span>Mostrar painel</span><div class="toggle on"></div></div>
+        <div class="slider-row"><span class="lbl">Tamanho do painel</span><input type="range" min="80" max="130" value="100" oninput="this.nextElementSibling.textContent=this.value+'%'"><span class="val">100%</span></div>
+        <div class="check" onclick="this.querySelector('.toggle').classList.toggle('on')"><span>Painel vertical</span><div class="toggle"></div></div>
+        <div class="slider-row"><span class="lbl">Recolher após</span><input type="range" min="2" max="20" value="5" oninput="this.nextElementSibling.textContent=this.value+' s'"><span class="val">5 s</span></div>
       </div>
+
       <div class="card">
-        <h3>Battery</h3>
-        <button class="btn small secondary" onclick="toast('Opened battery settings')">No restrictions</button>
+        <h3>Cliques visíveis</h3>
+        <div class="check" onclick="this.querySelector('.toggle').classList.toggle('on')"><span>Mostrar os cliques na tela</span><div class="toggle on"></div></div>
+        <div class="slider-row"><span class="lbl">Opacidade dos pinos</span><input type="range" min="20" max="100" value="80" oninput="this.nextElementSibling.textContent=this.value+'%'"><span class="val">80%</span></div>
+      </div>
+
+      <div class="card">
+        <h3>Execução</h3>
+        <div class="slider-row"><span class="lbl">Variação de tempo</span><input type="range" min="0" max="40" value="12" oninput="this.nextElementSibling.textContent=this.value+'%'"><span class="val">12%</span></div>
+        <div class="slider-row"><span class="lbl">Variação de posição</span><input type="range" min="0" max="40" value="4" oninput="this.nextElementSibling.textContent=this.value+' px'"><span class="val">4 px</span></div>
+        <div class="slider-row"><span class="lbl">Velocidade</span><input type="range" min="50" max="300" value="100" oninput="this.nextElementSibling.textContent=this.value+'%'"><span class="val">100%</span></div>
+        <div class="check" onclick="this.querySelector('.toggle').classList.toggle('on')"><span>Modo silencioso (sem avisos)</span><div class="toggle"></div></div>
+        <div class="check" onclick="this.querySelector('.toggle').classList.toggle('on')"><span>Mostrar notificação durante execução</span><div class="toggle on"></div></div>
+      </div>
+
+      <div class="card">
+        <h3>Conta e sincronização</h3>
+        <div class="muted" style="margin-bottom:10px">Sincronize seus scripts entre aparelhos.</div>
+        <button class="btn block" onclick="go('sync')">Sincronização online →</button>
       </div>
     </div>
 
     <!-- SYNC -->
     <div class="screen" id="sync">
-      <div class="card">
-        <h3>Server</h3>
-        <div class="muted">Server URL</div>
-        <input class="input" placeholder="https://your-server.example.com" value="https://your-server.example.com" />
+      <div class="header">
+        <button class="back" onclick="go('settings')">‹</button>
+        <h2 class="h2">Sincronização</h2>
       </div>
+
       <div class="card">
-        <h3>Account</h3>
-        <div class="muted">Email</div>
-        <input class="input" placeholder="email@example.com" />
-        <div class="muted" style="margin-top:6px">Password</div>
-        <input class="input" type="password" placeholder="min. 6 chars" />
-        <div class="row" style="margin-top:8px">
-          <button class="btn small" onclick="toast('Login OK (demo)')">Sign in</button>
-          <button class="btn small secondary" onclick="toast('Account created (demo)')">Create account</button>
+        <h3>Servidor</h3>
+        <div class="muted" style="margin-bottom:6px">URL do servidor</div>
+        <input class="input" value="https://your-server.example.com" />
+      </div>
+
+      <div class="card">
+        <h3>Conta</h3>
+        <div class="muted" style="margin-bottom:6px">Email</div>
+        <input class="input" placeholder="email@exemplo.com" />
+        <div class="muted" style="margin:8px 0 6px">Senha</div>
+        <input class="input" type="password" placeholder="mín. 6 caracteres" />
+        <div class="row" style="gap:8px;margin-top:10px">
+          <button class="btn sm" onclick="toast('Login OK (demo)')">Entrar</button>
+          <button class="btn sm" onclick="toast('Conta criada (demo)')">Criar conta</button>
         </div>
       </div>
+
       <div class="card">
-        <h3>Sync</h3>
-        <button class="btn" onclick="toast('Sync OK: 3 sent, 1 received (demo)')">Sync now (↑↓)</button>
-        <div style="margin-top:8px"><button class="btn small danger" onclick="toast('Disconnected (demo)')">Sign out</button></div>
-      </div>
-      <div class="muted">Status: Connected as demo@example.com (demo)</div>
-    </div>
-
-    <!-- CONFIG DIALOG -->
-    <div class="dialog hidden" id="configDlg">
-      <div class="box">
-        <h3 style="margin:0 0 10px">Configure run</h3>
-        <div class="muted">Interval between cycles (ms)</div>
-        <input class="input" value="1000" />
-        <div class="muted" style="margin-top:6px">Repetitions (0 = infinite)</div>
-        <input class="input" value="0" />
-        <div class="muted" style="margin-top:6px">Target app</div>
-        <select class="input"><option>None</option><option selected>Calculator</option><option>YouTube</option></select>
-        <div class="muted" style="margin-top:6px">Time variation %</div>
-        <input class="input" value="20" />
-        <div class="row" style="margin-top:10px">
-          <button class="btn small" onclick="closeConfig()">Save</button>
-          <button class="btn small secondary" onclick="closeConfig()">Cancel</button>
-        </div>
+        <h3>Sincronizar</h3>
+        <button class="btn primary block" onclick="toast('Sync OK: 3 enviados, 1 recebido (demo)')">Sincronizar agora (↑↓)</button>
+        <div class="sp"></div>
+        <button class="btn danger block" onclick="toast('Desconectado (demo)')">Sair da conta</button>
+        <div class="muted" style="margin-top:10px">TapFlow Sync · offline-first, conflitos resolvidos por updatedAt.</div>
       </div>
     </div>
-
   </div>
 
-  <!-- recording bar (hidden by default) -->
+  <!-- floating panel -->
+  <div class="pill" id="pill" title="Segure para abrir o menu">
+    <button class="pbtn" id="pPlay" onclick="pillPlay(event)">▶</button>
+    <button class="pbtn rec" onclick="event.stopPropagation();startRecord()">◉</button>
+    <button class="pbtn" onclick="event.stopPropagation();stopRun()">■</button>
+    <button class="pbtn eye" onclick="event.stopPropagation();toggleEye(this)">◉</button>
+    <button class="pbtn" onclick="event.stopPropagation();closePanel()">✕</button>
+    <span class="chev" onclick="toggleCollapse(event)">⌄</span>
+    <span class="counter" id="pCount"></span>
+  </div>
+
+  <!-- recording bar -->
   <div class="recbar hidden" id="recbar">
-    <span>🔴 REC</span><span id="reccount">0</span>
-    <button class="btn small secondary" style="margin-left:auto" onclick="undoRec()">Undo</button>
-    <button class="btn small" onclick="stopRec()">Stop</button>
+    <div class="dot"></div>
+    <span>REC</span>
+    <span id="recCount">0</span>
+    <span style="margin-left:auto"></span>
+    <button class="btn sm" onclick="undoRec()">↶ Desfazer</button>
+    <button class="btn sm" onclick="stopRec()">Parar</button>
   </div>
 
   <div class="toast" id="toast"></div>
 
-  <div class="nav">
-    <button onclick="show('home')" class="active" id="nav-home">🏠<br>Home</button>
-    <button onclick="show('editor')" id="nav-editor">✏️<br>Editor</button>
-    <button onclick="show('settings')" id="nav-settings">⚙️<br>Settings</button>
-    <button onclick="show('sync')" id="nav-sync">☁️<br>Sync</button>
+  <!-- generic overlay -->
+  <div class="overlay" id="overlay">
+    <div class="sheet" id="sheet"></div>
   </div>
 </div>
 
 <script>
+const $ = id => document.getElementById(id);
 const scripts = [
-  {name:'Recording 09/12 09:30', steps:3, dur:'2.4 s', target:'Calculator'},
-  {name:'Login flow', steps:8, dur:'6.1 s', target:'none'},
-  {name:'Photo zoom', steps:5, dur:'3.0 s', target:'Photos'},
+  {name:'Gravação 09/12 09:30', steps:3, dur:'~2,4 s', target:'Calculadora'},
+  {name:'Fluxo de login', steps:8, dur:'~6,1 s', target:''},
+  {name:'Zoom de foto', steps:5, dur:'~3,0 s', target:'Fotos'},
+  {name:'Rolar feed', steps:4, dur:'~2,0 s', target:''},
 ];
 const steps = [
-  {type:'Tap', detail:'(0.42, 0.31) delay 300 ms'},
-  {type:'Swipe', detail:'(0.20,0.50)→(0.80,0.50) 400 ms'},
-  {type:'Long press', detail:'(0.50, 0.70) hold 800 ms'},
+  {type:'Toque', detail:'(0,42, 0,31) · atraso 300 ms'},
+  {type:'Deslizar', detail:'(0,20,0,50) → (0,80,0,50) · 400 ms'},
+  {type:'Toque longo', detail:'(0,50, 0,70) · segurar 800 ms'},
 ];
 
-let currentScreen='home';
-let recording=false, recCount=0;
+let recording=false, recCount=0, running=false, painted=false, timer=null, screenId='home';
 
-function show(id){
+function go(id){
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
-  document.getElementById(id).classList.add('active');
-  document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));
-  const nb=document.getElementById('nav-'+id); if(nb) nb.classList.add('active');
-  currentScreen=id;
-  const titles={home:'TapFlow',editor:'Editor',settings:'Settings',sync:'Sync'};
-  document.getElementById('title').textContent=titles[id]||'TapFlow';
-  document.getElementById('backBtn').style.visibility = (id==='home')?'hidden':'visible';
+  $(id).classList.add('active');
+  screenId=id;
+  $('stbar').textContent = id==='home'?'TapFlow':id==='editor'?'Editor':id==='settings'?'Ajustes':'Sincronização';
+  $('scroll').scrollTop=0;
+  if(id==='home') renderScripts();
 }
-function goBack(){ show('home'); }
+function toast(msg){
+  const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),1900);
+}
 
 function renderScripts(){
-  const el=document.getElementById('scriptList');
-  el.innerHTML=scripts.map((s,i)=>`
-    <div class="script-item">
-      <div style="flex:1">
-        <div class="name">${s.name}</div>
-        <div class="meta">${s.steps} steps · ${s.dur}${s.target!=='none'?' · opens '+s.target:''}</div>
+  $('scriptCount').textContent = scripts.length;
+  $('scriptList').innerHTML = scripts.map((s,i)=>`
+    <div class="script" onclick="openEditor(${i})">
+      <div class="info">
+        <b>${s.name}</b>
+        <span>${s.steps} passos · ${s.dur}${s.target?' · abre '+s.target:''}</span>
       </div>
-      <button class="btn small" onclick="runScript(${i})">▶</button>
-      <button class="btn small secondary" onclick="openEditor(${i})">Edit</button>
+      <button class="play" onclick="event.stopPropagation();runScript(${i})">▶</button>
+      <button class="more" onclick="event.stopPropagation();scriptMenu(${i})">⋮</button>
     </div>`).join('');
 }
-function runScript(i){
-  toast('Running: '+scripts[i].name);
-  // show a pin
-  const p=document.createElement('div'); p.className='pin'; p.style.left='40%'; p.style.top='35%'; p.textContent='1';
-  document.getElementById('phone').appendChild(p);
-  setTimeout(()=>p.remove(),1200);
+function openEditor(i){ go('editor'); toast('Editor: '+scripts[i].name); }
+function editorMenu(){
+  showSheet(`<h4>Opções do script</h4>
+    <div class="menu-item" onclick="cl();toast('Duplicar')">Duplicar</div>
+    <div class="menu-item" onclick="cl();toast('Compartilhar')">Compartilhar</div>
+    <div class="menu-item" onclick="cl();toast('Exportar arquivo')">Exportar arquivo</div>
+    <div class="menu-item danger" onclick="cl();go('home');toast('Script excluído')">Excluir script</div>`);
 }
-function openEditor(i){ show('editor'); toast('Opened '+scripts[i].name); }
-
+function scriptMenu(i){
+  const s=scripts[i];
+  showSheet(`<h4>${s.name}</h4>
+    <div class="menu-item" onclick="cl();runScript(${i})">▶ Rodar</div>
+    <div class="menu-item" onclick="cl();toast('Repetições: 1×')">Repetições (1×)</div>
+    <div class="menu-item" onclick="cl();openEditor(${i})">Editar passos</div>
+    <div class="menu-item" onclick="cl();toast('Renomear')">Renomear</div>
+    <div class="menu-item" onclick="cl();toast('Duplicar')">Duplicar</div>
+    <div class="menu-item" onclick="cl();toast('Compartilhar')">Compartilhar</div>
+    <div class="menu-item" onclick="cl();move(${i},-1)">▲ Subir</div>
+    <div class="menu-item" onclick="cl();move(${i},1)">▼ Descer</div>
+    <div class="menu-item" onclick="cl();move(${i},-99)">⤒ Topo</div>
+    <div class="menu-item" onclick="cl();move(${i},99)">⤓ Final</div>
+    <div class="menu-item danger" onclick="cl();toast('Script excluído')">Excluir</div>`);
+}
+function move(i,dir){
+  let j = dir<=-99?0 : dir>=99?scripts.length-1 : Math.max(0,Math.min(scripts.length-1,i+dir));
+  const [it]=scripts.splice(i,1); scripts.splice(j,0,it); renderScripts(); toast('Ordem atualizada');
+}
 function renderSteps(){
-  const el=document.getElementById('stepList');
-  el.innerHTML=steps.map((s,i)=>`
+  $('stepList').innerHTML = steps.map((s,i)=>`
     <div class="step">
       <div class="idx">${i+1}</div>
-      <div style="flex:1">
-        <div style="font-weight:600">${s.type}</div>
-        <div class="muted">${s.detail}</div>
-      </div>
-      <button class="btn small secondary" onclick="toast('Edit step ${i+1}')">Edit</button>
+      <div class="st"><b>${s.type}</b><div>${s.detail}</div></div>
+      <span class="grip">≡</span>
     </div>`).join('');
+  $('editorSub').textContent = `${steps.length} passos · ~2,4 s · abre Calculadora`;
 }
-function addStep(){
-  steps.push({type:'Tap',detail:'(0.50, 0.50) delay 200 ms'});
-  renderSteps();
-  toast('Step added');
-}
-function undo(){ toast('Undo'); }
-function redo(){ toast('Redo'); }
-function openConfig(){ document.getElementById('configDlg').classList.remove('hidden'); }
-function closeConfig(){ document.getElementById('configDlg').classList.add('hidden'); toast('Saved'); }
+function addStep(){ steps.push({type:'Toque', detail:'(0,50, 0,50) · atraso 200 ms'}); renderSteps(); toast('Passo adicionado'); }
 
+/* ---- run / pins ---- */
+function runScript(i){
+  running=true; $('pill').classList.add('run'); $('pPlay').textContent='⏸';
+  if(screenId!=='home') go('home');
+  toast('Executando: '+scripts[i].name);
+  dropPin(42,34,'1');
+}
+function dropPin(x,y,n){
+  const p=document.createElement('div'); p.className='pin'; p.style.left=x+'%'; p.style.top=y+'%'; p.textContent=n;
+  $('phone').appendChild(p); setTimeout(()=>p.remove(),1600);
+}
+function stopRun(){ running=false; $('pill').classList.remove('run'); $('pPlay').textContent='▶'; $('pCount').textContent=''; toast('Parado'); }
+function pillPlay(e){ e.stopPropagation(); if(running){ stopRun(); } else { runScript(0); } }
+function toggleEye(b){ b.classList.toggle('off'); toast(b.classList.contains('off')?'Cliques ocultos':'Cliques visíveis'); }
+
+/* ---- recording ---- */
 function startRecord(){
-  recording=true; recCount=0;
-  document.getElementById('reccount').textContent='0';
-  document.getElementById('recbar').classList.remove('hidden');
-  toast('Recording started (demo)');
+  recording=true; recCount=0; $('recCount').textContent='0';
+  $('recbar').classList.remove('hidden');
+  toast('Abra o app que quer automatizar…');
 }
 function stopRec(){
-  recording=false;
-  document.getElementById('recbar').classList.add('hidden');
-  toast(recCount+' steps saved (demo)');
+  if(!recording) return;
+  recording=false; $('recbar').classList.add('hidden');
+  toast(recCount+' passos salvos (demo)');
 }
 function undoRec(){
-  if(recCount>0){ recCount--; document.getElementById('reccount').textContent=recCount; toast('Undone'); }
-  else toast('Nothing to undo');
+  if(recCount>0){ recCount--; $('recCount').textContent=recCount; toast('Último passo desfeito'); }
+  else toast('Nada para desfazer');
 }
-// simulate counting during recording
-setInterval(()=>{ if(recording){ recCount++; document.getElementById('reccount').textContent=recCount; } },1500);
+setInterval(()=>{ if(recording){ recCount++; $('recCount').textContent=recCount; if(recCount%3===0) dropPin(30+Math.random()*40,30+Math.random()*40,recCount); } },1400);
 
-function toast(msg){
-  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show');
-  clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),1800);
+/* ---- panel collapse ---- */
+let collapsed=false;
+function toggleCollapse(e){ e.stopPropagation(); collapsed=!collapsed; $('pill').classList.toggle('mini',collapsed); }
+$('pill').addEventListener('mousedown',dragStart);
+function dragStart(e){
+  if(e.target.closest('button')||e.target.classList.contains('chev')) return;
+  const pill=$('pill'); const r=pill.getBoundingClientRect();
+  const offX=e.clientX-r.left, offY=e.clientY-r.top;
+  function mv(ev){
+    pill.style.left=(ev.clientX-offX)+'px'; pill.style.top=(ev.clientY-offY)+'px';
+    pill.style.bottom='auto'; pill.style.transform='none';
+  }
+  function up(){ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); }
+  document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); e.preventDefault();
 }
+let lpTimer=null;
+$('pill').addEventListener('mousedown',()=>{ lpTimer=setTimeout(panelMenu,600); });
+$('pill').addEventListener('mouseup',()=>clearTimeout(lpTimer));
+$('pill').addEventListener('mouseleave',()=>clearTimeout(lpTimer));
+function panelMenu(){
+  showSheet(`<h4>Painel</h4>
+    <div class="menu-item" onclick="cl();toast('Abrir TapFlow')">Abrir TapFlow</div>
+    <div class="menu-item" onclick="cl();toast('Escolher script…')">▶ Rodar script…</div>
+    <div class="menu-item" onclick="cl();startRecord()">● Gravar agora</div>
+    <div class="menu-item" onclick="cl();toast('Mostrar cliques')">Mostrar cliques</div>
+    <div class="menu-item" onclick="cl();toast('Velocidade 150%')">Velocidade 100%</div>
+    <div class="menu-item danger" onclick="cl();closePanel()">Fechar painel</div>`);
+}
+function closePanel(){ $('pill').classList.add('hidden'); toast('Painel fechado · reative em Ajustes'); }
 
-renderScripts();
-renderSteps();
-show('home');
+/* ---- config dialog ---- */
+function openConfig(){
+  showSheet(`<h4>Configurar execução</h4>
+    <div class="muted">Intervalo entre ciclos (ms)</div>
+    <input class="input" value="1000" />
+    <div class="muted" style="margin-top:8px">Repetições (0 = sem limite)</div>
+    <input class="input" value="0" />
+    <div class="muted" style="margin-top:8px">App alvo</div>
+    <select class="input"><option>Nenhum</option><option selected>Calculadora</option><option>YouTube</option></select>
+    <div class="muted" style="margin-top:8px">Variação de tempo %</div>
+    <input class="input" value="12" />
+    <div class="dialog-actions"><button class="btn primary" onclick="cl();toast('Salvo')">Salvar</button><button class="btn" onclick="cl()">Cancelar</button></div>`);
+}
+function showSheet(html){ $('sheet').innerHTML=html; $('overlay').classList.add('show'); }
+function cl(){ $('overlay').classList.remove('show'); }
+$('overlay').addEventListener('click',e=>{ if(e.target===$('overlay')) cl(); });
+
+renderScripts(); renderSteps(); go('home');
 </script>
 </body>
 </html>
