@@ -122,7 +122,7 @@ class SyncManager(private val ctx: Context) {
     }
 
     /**
-     * Sync completo: push local → pull remoto.
+     * Sync completo: push local → pull remoto (mescla).
      */
     fun sync(): Result<Pair<Int, Int>> {
         if (!isConfigured) return Result.failure(IllegalStateException("not configured"))
@@ -131,6 +131,61 @@ class SyncManager(private val ctx: Context) {
         if (pushResult.isFailure) return Result.failure(pushResult.exceptionOrNull()!!)
         if (pullResult.isFailure) return Result.failure(pullResult.exceptionOrNull()!!)
         return Result.success(Pair(pushResult.getOrNull()!!, pullResult.getOrNull()!!))
+    }
+
+    /**
+     * Envia todos os scripts locais e remove na nuvem os que não existem mais localmente.
+     * Resultado: nuvem = local.
+     */
+    fun pushReplace(): Result<Pair<Int, Int>> {
+        if (!isConfigured) return Result.failure(IllegalStateException("not configured"))
+        return try {
+            val locals = repo.list()
+            val localIds = locals.map { it.id }.toSet()
+            val resp = get("/scripts", token)
+            val arr = JSONObject(resp).getJSONArray("scripts")
+            var deleted = 0
+            for (i in 0 until arr.length()) {
+                val id = arr.getJSONObject(i).getString("id")
+                if (id !in localIds) {
+                    delete("/scripts/$id", token)
+                    deleted++
+                }
+            }
+            val pushed = pushAll().getOrNull() ?: 0
+            Result.success(Pair(pushed, deleted))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Baixa todos os scripts da nuvem e substitui a lista local por eles.
+     * Resultado: local = nuvem.
+     */
+    fun pullReplace(): Result<Int> {
+        if (!isConfigured) return Result.failure(IllegalStateException("not configured"))
+        return try {
+            val resp = get("/scripts", token)
+            val arr = JSONObject(resp).getJSONArray("scripts")
+            // remove todos os scripts locais
+            repo.list().forEach { repo.delete(it.id) }
+            var count = 0
+            for (i in 0 until arr.length()) {
+                val item = arr.getJSONObject(i)
+                val id = item.getString("id")
+                val data = item.getJSONObject("data")
+                val remoteUpdated = item.getLong("updatedAt")
+                val remoteScript = Script.fromJson(data)
+                remoteScript.id = id
+                remoteScript.updatedAt = remoteUpdated
+                repo.save(remoteScript)
+                count++
+            }
+            Result.success(count)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     fun logout() {
@@ -165,6 +220,19 @@ class SyncManager(private val ctx: Context) {
         conn.setRequestProperty("Content-Type", "application/json")
         if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
         conn.outputStream.write(body.toByteArray(Charsets.UTF_8))
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = BufferedReader(InputStreamReader(stream)).readText()
+        if (code !in 200..299) throw Exception("HTTP $code: $text")
+        return text
+    }
+
+    private fun delete(path: String, token: String?): String {
+        val conn = URL(baseUrl() + path).openConnection() as HttpURLConnection
+        conn.requestMethod = "DELETE"
+        conn.connectTimeout = 15000
+        conn.readTimeout = 30000
+        if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = BufferedReader(InputStreamReader(stream)).readText()

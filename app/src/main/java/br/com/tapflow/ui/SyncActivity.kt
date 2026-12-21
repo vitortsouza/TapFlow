@@ -118,8 +118,16 @@ class SyncActivity : Activity() {
         // Sync
         val syncCard = Ui.card(this, Ui.tv(this, "Sincronizar", 15f, Ui.FG, true))
         syncCard.addView(Ui.spacer(this, 8f))
-        syncCard.addView(Ui.btn(this, "Sincronizar agora (↑↓)", primary = true) {
+        syncCard.addView(Ui.btn(this, "Sincronizar (mesclar ↑↓)", primary = true) {
             doSync()
+        })
+        syncCard.addView(Ui.spacer(this, 6f))
+        syncCard.addView(Ui.btn(this, "Enviar (substituir nuvem) ↑") {
+            doPushReplace()
+        })
+        syncCard.addView(Ui.spacer(this, 6f))
+        syncCard.addView(Ui.btn(this, "Restaurar (baixar da nuvem) ↓") {
+            doPullReplace()
         })
         syncCard.addView(Ui.spacer(this, 8f))
         syncCard.addView(Ui.btn(this, "Sair da conta", danger = true) {
@@ -212,5 +220,48 @@ class SyncActivity : Activity() {
                 status.text = "Falha: ${it.message}"
             }
         }
+    }
+
+    private fun doPushReplace() {
+        saveConfig()
+        if (!sync.isConfigured) {
+            status.text = "Configure servidor e faça login primeiro"
+            return
+        }
+        status.text = "Enviando (substituindo nuvem)..."
+        CoroutineScope(Dispatchers.Main).launch {
+            val result = withContext(Dispatchers.IO) { sync.pushReplace() }
+            result.onSuccess { (pushed, deleted) ->
+                status.text = "Envio OK: $pushed enviados, $deleted removidos na nuvem"
+                Overlays.toast(this@SyncActivity, "Enviado: $pushed↑ $deleted✗")
+            }.onFailure {
+                status.text = "Falha: ${it.message}"
+            }
+        }
+    }
+
+    private fun doPullReplace() {
+        saveConfig()
+        if (!sync.isConfigured) {
+            status.text = "Configure servidor e faça login primeiro"
+            return
+        }
+        android.app.AlertDialog.Builder(this, Ui.dialogTheme())
+            .setTitle("Restaurar da nuvem?")
+            .setMessage("Isso substitui todos os scripts locais pelos salvos na nuvem.")
+            .setPositiveButton("Restaurar") { _, _ ->
+                status.text = "Baixando (substituindo local)..."
+                CoroutineScope(Dispatchers.Main).launch {
+                    val result = withContext(Dispatchers.IO) { sync.pullReplace() }
+                    result.onSuccess { pulled ->
+                        status.text = "Restauração OK: $pulled recebidos"
+                        Overlays.toast(this@SyncActivity, "Restaurado: $pulled↓")
+                    }.onFailure {
+                        status.text = "Falha: ${it.message}"
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 }

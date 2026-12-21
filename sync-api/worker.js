@@ -206,10 +206,12 @@ export default {
       let body;
       try { body = await request.json(); } catch { return err("invalid json"); }
       const now = Date.now();
+      const incoming = (body && typeof body.updatedAt === "number" && body.updatedAt > 0) ? body.updatedAt : now;
+      const updatedAt = incoming;
       await env.DB.prepare(
         "INSERT INTO scripts (id, user_id, data, updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id, id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at"
-      ).bind(id, userId, JSON.stringify(body), now).run();
-      return json({ id, updatedAt: now });
+      ).bind(id, userId, JSON.stringify(body), updatedAt).run();
+      return json({ id, updatedAt });
     }
 
     // Delete script
