@@ -4,13 +4,16 @@ import android.content.Context
 import br.com.tapflow.core.Script
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Armazenamento simples: um arquivo JSON por script em filesDir/scripts.
  *
- * Gravação em duas etapas (`.tmp` e depois rename) para uma queda no meio da escrita
- * não destruir o script, e arquivos ilegíveis são isolados em `.bad` em vez de
- * desaparecerem em silêncio. A lista fica em memória e é invalidada a cada escrita.
+ * Gravação em duas etapas (`.tmp` e depois rename atômico com Files.move) para uma
+ * queda no meio da escrita não destruir o script, e arquivos ilegíveis são isolados
+ * em `.bad` em vez de desaparecerem em silêncio. A lista fica em memória e é
+ * invalidada a cada escrita.
  */
 class ScriptRepo(private val ctx: Context) {
 
@@ -48,20 +51,12 @@ class ScriptRepo(private val ctx: Context) {
         val target = File(dir, "${script.id}.json")
         // novo script: coloca no fim da lista
         if (!target.exists() && script.order <= 0L) {
-            val maxOrder = dir.listFiles()?.mapNotNull { readFile(it) }?.maxOfOrNull { it.order } ?: 0L
+            val maxOrder = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
+                ?.mapNotNull { readFile(it) }?.maxOfOrNull { it.order } ?: 0L
             script.order = maxOrder + 1L
         }
-        val tmp = File(dir, "${script.id}.json.tmp")
-        val text = script.toJson().toString()
-        runCatching {
-            tmp.writeText(text)
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
-                target.writeText(text)
-                tmp.delete()
-            }
-        }.onFailure {
-            TapLog.e("Repo", "falha ao salvar ${script.id}", it)
+        if (!writeAtomic(target, script.toJson().toString())) {
+            TapLog.e("Repo", "falha ao salvar ${script.id}")
         }
         invalidate(script.id)
         return script
@@ -108,17 +103,35 @@ class ScriptRepo(private val ctx: Context) {
     fun saveOrder(script: Script) {
         val target = File(dir, "${script.id}.json")
         if (!target.exists()) return
-        val text = script.toJson().toString()
-        val tmp = File(dir, "${script.id}.json.tmp")
-        runCatching {
-            tmp.writeText(text)
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
-                target.writeText(text)
-                tmp.delete()
-            }
-        }.onFailure { TapLog.e("Repo", "falha ao salvar ordem ${script.id}", it) }
+        if (!writeAtomic(target, script.toJson().toString())) {
+            TapLog.e("Repo", "falha ao salvar ordem ${script.id}")
+        }
         invalidate(script.id)
+    }
+
+    /**
+     * Grava o texto em `.tmp` e troca pelo arquivo final de forma atômica
+     * (Files.move com ATOMIC_MOVE + REPLACE_EXISTING). Se algo falhar, o arquivo
+     * antigo continua inteiro.
+     */
+    private fun writeAtomic(target: File, text: String): Boolean {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        return runCatching {
+            tmp.writeText(text)
+            try {
+                Files.move(
+                    tmp.toPath(), target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (e: Exception) {
+                // alguns sistemas de arquivos não suportam ATOMIC_MOVE
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            true
+        }.onFailure { t ->
+            TapLog.e("Repo", "falha de escrita em ${target.name}", t)
+            runCatching { tmp.delete() }
+        }.getOrDefault(false)
     }
 
     /** Move o script uma posição para cima (ordem menor). */
