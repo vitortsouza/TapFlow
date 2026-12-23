@@ -184,7 +184,9 @@ async function readJsonBody(request, maxBytes) {
 
 // ---- DB helpers ----
 async function getUser(env, email) {
-  return env.DB.prepare("SELECT id, email, password_hash FROM users WHERE email = ?").bind(email).first();
+  // COLLATE NOCASE: contas antigas podem ter sido criadas com maiusculas no email
+  return env.DB.prepare("SELECT id, email, password_hash FROM users WHERE email = ? COLLATE NOCASE")
+    .bind(email).first();
 }
 
 async function createUser(env, email, passwordHash) {
