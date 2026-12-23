@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class StepType { TAP, LONG_PRESS, SWIPE, WAIT, RUN_SCRIPT }
+enum class StepType { TAP, LONG_PRESS, SWIPE, WAIT, RUN_SCRIPT, LOOP_START, LOOP_END }
 
 /** Um passo de um script. Coordenadas normalizadas (0..1) em relação à tela. */
 data class Step(
@@ -35,11 +35,13 @@ data class Step(
         StepType.SWIPE -> "Deslizar"
         StepType.WAIT -> "Espera"
         StepType.RUN_SCRIPT -> "Executar script"
+        StepType.LOOP_START -> "Início do loop"
+        StepType.LOOP_END -> "Fim do loop"
     }
 
     fun totalMs(): Long = delayMs + when (type) {
         StepType.SWIPE -> durationMs
-        StepType.WAIT -> 0L
+        StepType.WAIT, StepType.LOOP_START, StepType.LOOP_END -> 0L
         else -> holdMs
     }
 
@@ -167,7 +169,7 @@ data class Script(
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
-        put("version", 2)
+        put("version", 3)
         put("id", id)
         put("name", name)
         put("targetPackage", targetPackage)

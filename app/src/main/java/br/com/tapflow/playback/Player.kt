@@ -43,6 +43,10 @@ data class PlayState(
 /**
  * Executa um script: espera o atraso, dispara o gesto e só então segue para o próximo
  * (encadeado pelo callback do gesto, nunca por sleep fixo).
+ *
+ * Cada execução tem um identificador (runId). Só a execução atual pode alterar o
+ * estado compartilhado: iniciar um script enquanto outro roda cancela o antigo sem que
+ * o `finally` dele apague o estado do novo.
  */
 object Player {
 
@@ -55,6 +59,9 @@ object Player {
     val state: StateFlow<PlayState> = _state
 
     private var current: Script? = null
+
+    /** Identificador da execução atual. Execuções antigas não mexem mais no estado. */
+    private var runId = 0
 
     fun attach(svc: TapService) {
         service = svc
@@ -108,7 +115,12 @@ object Player {
             Overlays.toast(ctx, "Script sem passos")
             return
         }
-        stopInternal()
+        val previous = job
+        job = null
+        if (previous != null && previous.isActive) {
+            scope.launch { previous.cancelAndJoin() }
+        }
+        val myRun = ++runId
         current = script
         ScriptRepo(ctx).rememberLastPlayed(script.id)
 
@@ -126,39 +138,50 @@ object Player {
         val target = script.targetPackage
 
         job = scope.launch {
-            if (target.isNotBlank()) openTargetAndWait(ctx, target)
             var cycle = 0
+            var failures = 0
             try {
+                if (target.isNotBlank()) openTargetAndWait(ctx, target)
                 while (true) {
+                    if (!isCurrent(myRun) || !_state.value.running) break
                     cycle++
-                    for ((i, step) in script.steps.withIndex()) {
-                        if (!_state.value.running) break
-                        waitWhilePaused()
-                        _state.value = _state.value.copy(index = i, cycles = cycle)
-                        Overlays.highlightPin(i)
-                        val delayMs = jitterDelay(step.delayMs, script.jitterTimePct, settings)
-                        delay(delayMs)
-                        waitWhilePaused()
-                        perform(svc, step, script, settings)
-                    }
-                    if (!_state.value.running) break
+                    _state.value = _state.value.copy(cycles = cycle)
+                    val completed = runSteps(
+                        svc = svc,
+                        script = script,
+                        steps = script.steps,
+                        settings = settings,
+                        depth = 0,
+                        chain = setOf(script.id),
+                        onIndex = { i ->
+                            if (isCurrent(myRun)) {
+                                _state.value = _state.value.copy(index = i)
+                                Overlays.highlightPin(i)
+                            }
+                        },
+                        onFailure = { failures++ }
+                    )
+                    if (!completed) break
+                    if (!isCurrent(myRun) || !_state.value.running) break
                     if (script.repeat > 0 && cycle >= script.repeat) break
                     _state.value = _state.value.copy(index = 0)
                     delay(script.delayMs.coerceAtLeast(0L).scaled(settings.speedPct))
                 }
             } finally {
-                val finishedScript = script.name
-                val doneCycles = _state.value.cycles
-                _state.value = PlayState(
-                    running = false, paused = false, index = 0, total = 0,
-                    cycles = 0, scriptId = "", scriptName = "", pointsVisible = false
-                )
-                Overlays.hidePoints()
-                Overlays.hideNotification(ctx)
-                Overlays.refreshPanel()
-                TapLog.i("Player", "fim \"$finishedScript\" ciclos=$doneCycles")
-                Overlays.toast(appCtx ?: ctx, "Fim: $finishedScript")
-                job = null
+                if (runId == myRun) {
+                    val finishedScript = script.name
+                    val doneCycles = _state.value.cycles
+                    _state.value = PlayState()
+                    Overlays.hidePoints()
+                    Overlays.hideNotification(ctx)
+                    Overlays.refreshPanel()
+                    TapLog.i("Player", "fim \"$finishedScript\" ciclos=$doneCycles falhas=$failures")
+                    Overlays.toast(appCtx ?: ctx, "Fim: $finishedScript")
+                    if (failures > 0) {
+                        Overlays.toast(appCtx ?: ctx, "$failures passo(s) não executado(s)")
+                    }
+                    if (job === coroutineContext[Job]) job = null
+                }
             }
         }
     }
@@ -183,26 +206,21 @@ object Player {
     }
 
     fun stop() {
-        if (!_state.value.running) {
-            stopInternal()
-            return
-        }
-        _state.value = _state.value.copy(running = false, paused = false)
-        stopInternal()
-    }
-
-    private fun stopInternal() {
+        runId++
         val j = job
         job = null
-        if (j != null) {
+        if (j != null && j.isActive) {
             scope.launch { j.cancelAndJoin() }
         }
+        _state.value = PlayState()
         Overlays.hidePoints()
         appCtx?.let {
             Overlays.hideNotification(it)
             Overlays.refreshPanel()
         }
     }
+
+    private fun isCurrent(id: Int): Boolean = runId == id
 
     private suspend fun waitWhilePaused() {
         while (_state.value.running && _state.value.paused) delay(60)
@@ -220,32 +238,120 @@ object Player {
     private fun Long.scaled(speedPct: Int): Long =
         if (speedPct == 100 || this <= 0) this else (this * 100.0 / speedPct).toLong()
 
-    private suspend fun perform(svc: TapService, step: Step, script: Script, settings: Settings, depth: Int = 0) {
-        when (step.type) {
-            StepType.RUN_SCRIPT -> {
-                if (depth >= 5) {
-                    TapLog.d("Player", "aninhamento maximo atingido")
-                    return
+    /**
+     * Executa uma lista de passos em ordem, aplicando atraso, jitter, pausa e loops.
+     * É o mesmo caminho para o script principal e para subscripts: assim um subscript
+     * respeita os atrasos e WAIT de cada passo filho.
+     * Devolve false quando a execução foi interrompida (stop ou troca de execução).
+     */
+    private suspend fun runSteps(
+        svc: TapService,
+        script: Script,
+        steps: List<Step>,
+        settings: Settings,
+        depth: Int,
+        chain: Set<String>,
+        onIndex: ((Int) -> Unit)?,
+        onFailure: () -> Unit
+    ): Boolean {
+        var i = 0
+        while (i < steps.size) {
+            if (!_state.value.running) return false
+            val step = steps[i]
+            if (step.type == StepType.LOOP_END) {
+                i++
+                continue
+            }
+            if (step.type == StepType.LOOP_START) {
+                val end = findLoopEnd(steps, i)
+                if (end < 0) {
+                    TapLog.d("Player", "loop sem fim no passo $i")
+                    onFailure()
+                    i++
+                    continue
                 }
-                val ctx = appCtx
-                if (ctx == null) return
-                val sub = ScriptRepo(ctx).get(step.scriptId)
-                if (sub == null || sub.steps.isEmpty()) {
-                    Overlays.toast(appCtx ?: ctx, "Script aninhado nao encontrado")
-                    return
-                }
-                val times = step.repeat.coerceAtLeast(1)
-                for (c in 1..times) {
-                    if (!_state.value.running) break
-                    for (s in sub.steps) {
-                        if (!_state.value.running) break
-                        waitWhilePaused()
-                        perform(svc, s, sub, settings, depth + 1)
+                val times = step.repeat.coerceIn(1, MAX_LOOP_REPEAT)
+                val body = steps.subList(i + 1, end)
+                for (rep in 0 until times) {
+                    if (!_state.value.running) return false
+                    if (body.isNotEmpty() && !runSteps(svc, script, body, settings, depth, chain, null, onFailure)) {
+                        return false
                     }
                 }
-                return
+                i = end + 1
+                continue
             }
-            StepType.WAIT -> return
+            onIndex?.invoke(i)
+            waitWhilePaused()
+            if (!_state.value.running) return false
+            delay(jitterDelay(step.delayMs, script.jitterTimePct, settings))
+            waitWhilePaused()
+            if (!_state.value.running) return false
+
+            when (step.type) {
+                StepType.WAIT -> Unit
+                StepType.RUN_SCRIPT -> {
+                    if (depth >= MAX_DEPTH) {
+                        TapLog.d("Player", "aninhamento maximo atingido")
+                        onFailure()
+                    } else {
+                        val ctx = appCtx
+                        if (ctx == null) {
+                            onFailure()
+                        } else {
+                            val sub = ScriptRepo(ctx).get(step.scriptId)
+                            if (sub == null || sub.steps.isEmpty()) {
+                                Overlays.toast(ctx, "Script aninhado nao encontrado")
+                                onFailure()
+                            } else if (sub.id in chain) {
+                                TapLog.d("Player", "ciclo de scripts detectado: ${sub.id}")
+                                Overlays.toast(ctx, "Ciclo de scripts: ${sub.name}")
+                                onFailure()
+                            } else {
+                                val times = step.repeat.coerceIn(1, MAX_LOOP_REPEAT)
+                                for (rep in 0 until times) {
+                                    if (!_state.value.running) return false
+                                    val ok = runSteps(
+                                        svc, sub, sub.steps, settings, depth + 1,
+                                        chain + sub.id, null, onFailure
+                                    )
+                                    if (!ok) return false
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    if (!performGesture(svc, step, script, settings)) onFailure()
+                }
+            }
+            i++
+        }
+        return true
+    }
+
+    private fun findLoopEnd(steps: List<Step>, start: Int): Int {
+        var depth = 0
+        for (j in start + 1 until steps.size) {
+            when (steps[j].type) {
+                StepType.LOOP_START -> depth++
+                StepType.LOOP_END -> {
+                    if (depth == 0) return j
+                    depth--
+                }
+                else -> Unit
+            }
+        }
+        return -1
+    }
+
+    private suspend fun performGesture(
+        svc: TapService,
+        step: Step,
+        script: Script,
+        settings: Settings
+    ): Boolean {
+        when (step.type) {
             StepType.SWIPE -> {
                 val pts = swipePoints(step, svc, script, settings)
                 val dur = step.durationMs.coerceIn(30L, 5000L)
@@ -258,24 +364,23 @@ object Player {
                         svc.screenW, svc.screenH
                     )
                     if (pair != null) {
-                        if (!awaitTwoFingers(svc, pair.first, pair.second, dur)) {
-                            TapLog.d("Player", "gesto 2 dedos falhou/cancelado")
-                        }
-                        return
+                        val ok = awaitTwoFingers(svc, pair.first, pair.second, dur)
+                        if (!ok) TapLog.d("Player", "gesto 2 dedos falhou/cancelado")
+                        return ok
                     }
                 }
-                if (!awaitGesture(svc, pointsPath(pts), dur)) {
-                    TapLog.d("Player", "swipe falhou/cancelado")
-                }
+                val ok = awaitGesture(svc, pointsPath(pts), dur)
+                if (!ok) TapLog.d("Player", "swipe falhou/cancelado")
+                return ok
             }
             else -> {
                 val px = step.x * svc.screenW + posJitter(script, settings, svc)
                 val py = step.y * svc.screenH + posJitter(script, settings, svc)
                 val hold = if (step.type == StepType.LONG_PRESS) step.holdMs.coerceAtLeast(200L)
                 else step.holdMs.coerceIn(1L, 200L)
-                if (!awaitGesture(svc, pointsPath(listOf(px to py)), hold)) {
-                    TapLog.d("Player", "toque falhou/cancelado em (${px.toInt()},${py.toInt()})")
-                }
+                val ok = awaitGesture(svc, pointsPath(listOf(px to py)), hold)
+                if (!ok) TapLog.d("Player", "toque falhou/cancelado em (${px.toInt()},${py.toInt()})")
+                return ok
             }
         }
     }
@@ -389,4 +494,10 @@ object Player {
 
     /** Folga extra antes de considerar um gesto perdido. */
     private const val GESTURE_TIMEOUT_MS = 2000L
+
+    /** Profundidade máxima de subscripts aninhados. */
+    private const val MAX_DEPTH = 5
+
+    /** Teto de repetições de loop/subscript (evita loop acidental gigante). */
+    private const val MAX_LOOP_REPEAT = 100_000
 }
