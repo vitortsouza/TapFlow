@@ -55,7 +55,7 @@ class RecordOverlay(
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val density = ctx.resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
-    private val recorder = Recorder(svc.screenW, svc.screenH)
+    private val recorder = Recorder { svc.screenW to svc.screenH }
 
     private sealed class RecJob {
         data class Tap(val px: Float, val py: Float, val holdMs: Long) : RecJob()
@@ -460,18 +460,20 @@ class RecordOverlay(
                 }
                 MotionEvent.ACTION_UP -> {
                     val hold = (SystemClock.uptimeMillis() - downAt).coerceAtLeast(1L)
-                    val px = event.rawX
-                    val py = event.rawY
+                    val upX = event.rawX
+                    val upY = event.rawY
                     if (isSwipe) {
-                        if (points.size < 2) points.add(px to py)
+                        if (points.size < 2) points.add(upX to upY)
                         val path = points.toList()
                         val dur = hold.coerceIn(40L, 5000L)
                         recorder.swipe(path, hold, downAt, downAt + hold)
                         pending.addLast(RecJob.Swipe(path, dur))
                     } else {
+                        // o ponto salvo é onde o dedo ENCOSTOU (DOWN), não onde levantou:
+                        // um pequeno deslize no fim do toque não pode mudar o alvo
                         val dur = hold.coerceIn(30L, 5000L)
-                        recorder.tap(px, py, hold, downAt, downAt + hold)
-                        pending.addLast(RecJob.Tap(px, py, dur))
+                        recorder.tap(downX, downY, hold, downAt, downAt + hold)
+                        pending.addLast(RecJob.Tap(downX, downY, dur))
                     }
                     processQueue()
                     bar?.render(BarState(true, recorder.count, "●", "Gravando", false))

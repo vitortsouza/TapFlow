@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
 import android.view.WindowManager
+import br.com.tapflow.access.TapService
 import br.com.tapflow.core.Script
 import br.com.tapflow.core.StepType
 
@@ -90,9 +91,15 @@ class PointOverlay(private val ctx: Context) {
             super.onDraw(canvas)
             if (!visible) return
             val s = script ?: return
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
+            val fallbackW = width.toFloat()
+            val fallbackH = height.toFloat()
+            if (fallbackW <= 0f || fallbackH <= 0f) return
+            // mesma base do Player: dimensões físicas do display usadas no toque real.
+            // O overlay começa em (0,0) da tela, então os pinos ficam alinhados ao toque
+            // mesmo se a janela tiver altura diferente em aparelhos com corte/barra.
+            val svc = TapService.instance
+            val w = svc?.screenW?.toFloat()?.takeIf { it > 0f } ?: fallbackW
+            val h = svc?.screenH?.toFloat()?.takeIf { it > 0f } ?: fallbackH
             val alpha = (opacity * 255).toInt().coerceIn(30, 255)
 
             s.steps.forEachIndexed { i, step ->

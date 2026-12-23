@@ -83,14 +83,22 @@ class TapService : AccessibilityService() {
         }
     }
 
-    /** Recalcula o tamanho da tela; chamado na conexão e em cada mudança de configuração. */
+    /**
+     * Recalcula o tamanho da tela; chamado na conexão e em cada mudança de configuração.
+     *
+     * Usa as dimensões máximas do display (inclusive barras do sistema), que são a
+     * mesma base das coordenadas físicas de toque (rawX/rawY) e de dispatchGesture.
+     * Evita a diferença que o currentWindowMetrics pode ter em alguns aparelhos.
+     */
     fun readScreenSize() {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-                val b = wm.currentWindowMetrics.bounds
-                screenW = b.width()
-                screenH = b.height()
+                val b = wm.maximumWindowMetrics.bounds
+                if (b.width() > 0 && b.height() > 0) {
+                    screenW = b.width()
+                    screenH = b.height()
+                }
             }
         }
         if (screenW <= 0 || screenH <= 0) {

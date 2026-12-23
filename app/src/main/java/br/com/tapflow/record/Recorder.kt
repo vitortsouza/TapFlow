@@ -11,11 +11,14 @@ import kotlin.math.hypot
  * O atraso de cada passo é medido do fim da ação anterior até o início da próxima,
  * com piso de 40 ms e teto de 30 s para não gerar passos absurdos.
  *
+ * O tamanho da tela é lido na hora de cada conversão (não é fixado na criação):
+ * se a orientação mudar no meio da gravação, as coordenadas continuam corretas.
+ *
  * Toques praticamente idênticos logo depois do anterior são descartados: é a segunda
  * rede contra o eco do gesto reenviado (o overlay já filtra, mas se o eco escapar por
  * um frame ele não vira passo duplicado).
  */
-class Recorder(private val screenW: Int, private val screenH: Int) {
+class Recorder(private val screenSize: () -> Pair<Int, Int>) {
 
     private val steps = mutableListOf<Step>()
     private var lastEnd = 0L
@@ -24,6 +27,9 @@ class Recorder(private val screenW: Int, private val screenH: Int) {
     private var lastTapX = Float.NaN
     private var lastTapY = Float.NaN
     private var lastTapUpAt = 0L
+
+    private val screenW: Int get() = screenSize().first.coerceAtLeast(1)
+    private val screenH: Int get() = screenSize().second.coerceAtLeast(1)
 
     val count: Int get() = steps.size
 
@@ -42,6 +48,44 @@ class Recorder(private val screenW: Int, private val screenH: Int) {
         if (steps.isEmpty()) return false
         steps.removeAt(steps.size - 1)
         return true
+    }
+
+    /** Move um passo gravado (coordenadas normalizadas). Usado no ajuste de pinos. */
+    fun moveStep(index: Int, nx: Float, ny: Float): Boolean {
+        val step = steps.getOrNull(index) ?: return false
+        val x = nx.coerceIn(0f, 1f)
+        val y = ny.coerceIn(0f, 1f)
+        when (step.type) {
+            StepType.TAP, StepType.LONG_PRESS -> {
+                step.x = x
+                step.y = y
+            }
+            StepType.SWIPE -> {
+                val dx = x - step.x
+                val dy = y - step.y
+                step.x = x
+                step.y = y
+                step.x2 = (step.x2 + dx).coerceIn(0f, 1f)
+                step.y2 = (step.y2 + dy).coerceIn(0f, 1f)
+                translatePath(step.path, dx, dy)
+                translatePath(step.path2, dx, dy)
+            }
+            else -> return false
+        }
+        // toque movido não é eco do anterior
+        lastTapX = Float.NaN
+        lastTapY = Float.NaN
+        lastTapUpAt = 0L
+        return true
+    }
+
+    private fun translatePath(path: MutableList<Float>, dx: Float, dy: Float) {
+        var i = 0
+        while (i + 1 < path.size) {
+            path[i] = (path[i] + dx).coerceIn(0f, 1f)
+            path[i + 1] = (path[i + 1] + dy).coerceIn(0f, 1f)
+            i += 2
+        }
     }
 
     fun tap(px: Float, py: Float, holdMs: Long, downAt: Long, upAt: Long) {
@@ -77,10 +121,12 @@ class Recorder(private val screenW: Int, private val screenH: Int) {
 
     fun swipe(pointsPx: List<Pair<Float, Float>>, durationMs: Long, downAt: Long, upAt: Long) {
         if (pointsPx.size < 2) return
+        val w = screenW
+        val h = screenH
         val flat = ArrayList<Float>(pointsPx.size * 2)
         pointsPx.forEach {
-            flat.add((it.first / screenW).coerceIn(0f, 1f))
-            flat.add((it.second / screenH).coerceIn(0f, 1f))
+            flat.add((it.first / w).coerceIn(0f, 1f))
+            flat.add((it.second / h).coerceIn(0f, 1f))
         }
         val step = Step(
             type = StepType.SWIPE,
