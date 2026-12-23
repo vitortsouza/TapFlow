@@ -148,14 +148,14 @@ class MainActivity : Activity() {
             contentDescription = "Importar backup"
             setOnClickListener { importFile() }
         }
-        head.addView(importBtn, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 38f), Ui.dp(this@MainActivity, 40f)))
+        head.addView(importBtn, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 48f), Ui.dp(this@MainActivity, 48f)))
         val settingsBtn = Ui.tv(this, "⚙", 20f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
             isClickable = true
             contentDescription = "Ajustes"
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
-        head.addView(settingsBtn, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 38f), Ui.dp(this@MainActivity, 40f)))
+        head.addView(settingsBtn, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 48f), Ui.dp(this@MainActivity, 48f)))
         root.addView(head, Ui.matchWrap())
         root.addView(Ui.spacer(this, 16f))
 
@@ -234,7 +234,10 @@ class MainActivity : Activity() {
             val stamp = SimpleDateFormat("dd/MM HH:mm", Locale.forLanguageTag("pt-BR")).format(Date())
             draft.name = "Gravação recuperada $stamp"
             draft.updatedAt = System.currentTimeMillis()
-            repo.save(draft)
+            if (!repo.save(draft)) {
+                Overlays.toast(this, "Falha ao salvar a gravação recuperada")
+                return@btn
+            }
             DraftStore.clear(this)
             startActivity(Intent(this, EditorActivity::class.java).putExtra(EditorActivity.EXTRA_ID, draft.id))
             build()
@@ -337,8 +340,8 @@ class MainActivity : Activity() {
             contentDescription = "Executar ${script.name}"
             setOnClickListener { run(script) }
         }
-        card.addView(play, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 40f), Ui.dp(this@MainActivity, 40f)).apply {
-            marginEnd = Ui.dp(this@MainActivity, 8f)
+        card.addView(play, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 48f), Ui.dp(this@MainActivity, 48f)).apply {
+            marginEnd = Ui.dp(this@MainActivity, 4f)
         })
 
         val more = Ui.tv(this, "⋮", 20f, Ui.FG, true).apply {
@@ -347,7 +350,7 @@ class MainActivity : Activity() {
             contentDescription = "Opções de ${script.name}"
             setOnClickListener { showMenu(script) }
         }
-        card.addView(more, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36f), Ui.dp(this@MainActivity, 40f)))
+        card.addView(more, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 48f), Ui.dp(this@MainActivity, 48f)))
 
         card.setOnClickListener { openEditor(script) }
         return card
@@ -396,7 +399,7 @@ class MainActivity : Activity() {
 
     private fun showMenu(script: Script) {
         val items = arrayOf(
-            "▶ Rodar", "Repetições (${if (script.repeat <= 0) "∞" else script.repeat}×)",
+            "▶ Rodar", "Pré-visualizar pinos", "Repetições (${if (script.repeat <= 0) "∞" else script.repeat}×)",
             "Editar passos", "Renomear", "Duplicar", "Compartilhar",
             "▲ Subir", "▼ Descer", "⤒ Topo", "⤓ Final", "Excluir"
         )
@@ -405,22 +408,32 @@ class MainActivity : Activity() {
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> run(script)
-                    1 -> editRepeat(script)
-                    2 -> openEditor(script)
-                    3 -> rename(script)
-                    4 -> {
+                    1 -> previewPins(script)
+                    2 -> editRepeat(script)
+                    3 -> openEditor(script)
+                    4 -> rename(script)
+                    5 -> {
                         repo.duplicate(script)
                         build()
                     }
-                    5 -> share(script)
-                    6 -> { repo.moveUp(script); build() }
-                    7 -> { repo.moveDown(script); build() }
-                    8 -> { repo.moveToTop(script); build() }
-                    9 -> { repo.moveToBottom(script); build() }
-                    10 -> confirmDelete(script)
+                    6 -> share(script)
+                    7 -> { repo.moveUp(script); build() }
+                    8 -> { repo.moveDown(script); build() }
+                    9 -> { repo.moveToTop(script); build() }
+                    10 -> { repo.moveToBottom(script); build() }
+                    11 -> confirmDelete(script)
                 }
             }
             .show()
+    }
+
+    private fun previewPins(script: Script) {
+        if (!TapService.isConnected) {
+            Overlays.toast(this, "Ative a acessibilidade primeiro")
+            return
+        }
+        if (!validateScript(script)) return
+        Player.preview(this, script)
     }
 
     private fun editRepeat(script: Script) {
@@ -438,7 +451,10 @@ class MainActivity : Activity() {
             .setView(input)
             .setPositiveButton("Salvar") { _, _ ->
                 script.repeat = (input.text.toString().toIntOrNull() ?: 1).coerceIn(0, 100000)
-                repo.save(script)
+                if (!repo.save(script)) {
+                    Overlays.toast(this, "Falha ao salvar")
+                    return@setPositiveButton
+                }
                 Overlays.toast(this, if (script.repeat <= 0) "Repetir: sem limite" else "Repetir: ${script.repeat}×")
                 build()
             }
@@ -461,7 +477,10 @@ class MainActivity : Activity() {
                 val name = input.text.toString().trim()
                 if (name.isNotEmpty()) {
                     script.name = name
-                    repo.save(script)
+                    if (!repo.save(script)) {
+                        Overlays.toast(this, "Falha ao salvar")
+                        return@setPositiveButton
+                    }
                     build()
                 }
             }

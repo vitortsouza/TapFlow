@@ -56,7 +56,7 @@ class SyncActivity : Activity() {
             contentDescription = "Voltar"
             setOnClickListener { finish() }
         }
-        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this, 44f), Ui.dp(this, 44f)))
+        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this, 48f), Ui.dp(this, 48f)))
         header.addView(Ui.tv(this, "Sincronização online", 24f, Ui.FG, true))
         root.addView(header)
         root.addView(Ui.spacer(this, 14f))
@@ -167,7 +167,14 @@ class SyncActivity : Activity() {
     private fun syncStatusText(): String {
         val email = settings.syncEmail
         val configured = sync.isConfigured
-        return if (configured) "Conectado como $email" else "Não conectado"
+        if (!configured) return "Não conectado"
+        val pending = br.com.tapflow.data.SyncState.pendingCount(this)
+        return if (pending > 0) "Conectado como $email · $pending pendente(s)"
+        else "Conectado como $email · tudo sincronizado"
+    }
+
+    private fun refreshStatus() {
+        status.text = syncStatusText()
     }
 
     private fun saveConfig() {
@@ -233,7 +240,7 @@ class SyncActivity : Activity() {
         scope.launch {
             val result = withContext(Dispatchers.IO) { sync.sync() }
             result.onSuccess { (pushed, pulled) ->
-                status.text = "Sync OK: $pushed enviados, $pulled recebidos"
+                refreshStatus()
                 Overlays.toast(this@SyncActivity, "Sync: $pushed↑ $pulled↓")
             }.onFailure {
                 status.text = "Falha: ${it.message}"

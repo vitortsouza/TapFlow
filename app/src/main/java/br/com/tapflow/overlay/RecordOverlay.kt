@@ -64,7 +64,7 @@ class RecordOverlay(
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val density = ctx.resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
-    private val recorder = Recorder { svc.screenW to svc.screenH }
+    private val recorder = Recorder(screenSize = { svc.screenW to svc.screenH })
 
     private sealed class RecJob {
         data class Tap(val px: Float, val py: Float, val holdMs: Long) : RecJob()
@@ -138,7 +138,7 @@ class RecordOverlay(
         val b = BarView()
         val sw = svc.resources.displayMetrics.widthPixels
         val barW = minOf(dp(400f), (sw - dp(8f)).coerceAtLeast(dp(240f)))
-        val barH = dp(84f)
+        val barH = dp(108f)
         val bp = WindowManager.LayoutParams(
             barW, barH,
             Overlays.overlayType(),
@@ -193,7 +193,11 @@ class RecordOverlay(
             script.targetPackage = foregroundPkg
             TapLog.i("Record", "app alvo vinculado: $foregroundPkg")
         }
-        ScriptRepo(svc).save(script)
+        val saved = ScriptRepo(svc).save(script)
+        if (!saved) {
+            Overlays.toast(svc, "Falha ao salvar a gravação. Rascunho mantido.")
+            return
+        }
         DraftStore.clear(svc)
         onSaved(script)
         Overlays.toast(
@@ -613,8 +617,9 @@ class RecordOverlay(
 
         private val pad = dpf(8f)
         private val gap = dpf(4f)
-        private val btnH = dpf(30f)
-        private val btnTop = dpf(46f)
+        private val btnH = dpf(46f)
+        private val btnTop = dpf(48f)
+        private val a11y = CanvasActionsHelper(this) { a11yActions() }
 
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF01A1014.toInt() }
         private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -640,12 +645,44 @@ class RecordOverlay(
         }
 
         init {
-            contentDescription = "Barra de gravação: Desfazer, Pinos, Pausar ou Ajustar pinos, Parar"
+            accessibilityDelegate = a11y
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
 
         fun render(s: BarState) {
             state = s
             invalidate()
+            a11y.notifyChanged()
+        }
+
+        private fun a11yActions(): List<CanvasAction> = buttonRects().map { (rect, key) ->
+            val label = when (key) {
+                "undo" -> "Desfazer último passo"
+                "pins" -> if (state.pinsVisible) "Ocultar pinos" else "Mostrar pinos"
+                "edit" -> if (state.editPins) "Soltar pinos" else "Ajustar pinos"
+                "pause" -> if (state.paused) "Continuar gravação" else "Pausar gravação"
+                "stop" -> "Parar gravação"
+                else -> key
+            }
+            CanvasAction(
+                label,
+                RectF(rect.left, rect.top, rect.right, rect.bottom).let {
+                    android.graphics.Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                }
+            ) { performBarAction(key) }
+        }
+
+        private fun performBarAction(key: String) {
+            when (key) {
+                "undo" -> undoLast()
+                "pins" -> togglePinsVisible()
+                "edit" -> setEditPins(!editPins)
+                "pause" -> togglePause()
+                "stop" -> {
+                    TapLog.i("Record", "parar pela barra")
+                    finish()
+                }
+            }
         }
 
         private fun buttons(): List<Pair<String, String>> {
@@ -740,16 +777,7 @@ class RecordOverlay(
                         return true
                     }
                     val hit = buttonRects().firstOrNull { it.first.contains(event.x, event.y) }?.second
-                    when (hit) {
-                        "undo" -> undoLast()
-                        "pins" -> togglePinsVisible()
-                        "edit" -> setEditPins(!editPins)
-                        "pause" -> togglePause()
-                        "stop" -> {
-                            TapLog.i("Record", "parar pela barra")
-                            finish()
-                        }
-                    }
+                    if (hit != null) performBarAction(hit)
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {

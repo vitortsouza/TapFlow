@@ -236,7 +236,8 @@ async function ensureSchema(env) {
 
 async function handle(request, env) {
   const url = new URL(request.url);
-  const path = url.pathname;
+  // aceita /v1/... e tambem os caminhos antigos sem versao
+  const path = url.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   const method = request.method;
 
   if (method === "OPTIONS") {

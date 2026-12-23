@@ -1,6 +1,6 @@
 # TapFlow — documentação de continuidade
 
-> Última atualização: 09/12/2026 · versão **1.3.0 (9)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual + painel X para execução, barra de gravação móvel/desfazer, aninhamento de scripts.
+> Última atualização: 23/12/2026 · versão **1.4.1 (11)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual + painel X para execução, barra de gravação móvel/desfazer, aninhamento de scripts.
 
 Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) consiga retomar o projeto sem reler o histórico da conversa.
 
@@ -117,6 +117,17 @@ Concluído: M1–M5 + revisão técnica completa (bugs críticos, segurança, da
 - **Segurança do Worker:** `JWT_SECRET` obrigatório (sem valor padrão), rate-limit em login/registro, validação de entrada, retenção de backups e erro 500 genérico. Configure com `wrangler secret put JWT_SECRET` (32+ caracteres) e, se quiser restringir o navegador, `wrangler secret put CORS_ORIGIN`.
 - **Continuidade:** sync automático ao abrir o app (1× por dia), `MY_PACKAGE_REPLACED` no `BootReceiver`, painel cancela o escopo no detach, testes unitários de `ScriptValidator` no CI.
 - **Editor:** campos de X/Y/X2/Y2 em %, mini-mapa na proporção real, undo/redo no cabeçalho, validação antes de testar/rodar.
+
+## Versão 1.4.1 — pendências da auditoria
+
+- **Falha de escrita visível:** `ScriptRepo.save/delete` devolvem `Boolean`; gravação com falha mantém o rascunho e avisa; editor, tela inicial e recuperação de rascunho avisam o usuário.
+- **Pendências de sync:** `SyncState` marca scripts alterados localmente (SharedPreferences); `pushAll` limpa a pendência por script enviado; `pushReplace`/`pullReplace` limpam todas; Ajustes e Sincronização mostram a contagem de pendentes. Falha no meio do `pushAll` registra quantos já foram enviados.
+- **API versionada:** cliente usa `/v1/...`; Worker aceita `/v1/...` e os caminhos antigos. Requer novo `wrangler deploy`.
+- **Pré-visualização dos pinos:** `Player.preview` mostra os pinos e percorre os passos sem disparar gestos; opção nos menus ⋮ da tela inicial e do editor.
+- **Acessibilidade:** botões das barras em Canvas (painel e gravação) expostos como nós virtuais ao TalkBack (`CanvasActionsHelper`); botões principais e da lista com alvos de 48 dp e descrições.
+- **Testes:** 24 testes unitários (ScriptValidator 11, Models 5 com JSON v2→v3, Recorder 8 com relógio injetado).
+
+Pendências assumidas (não aplicadas): textos ainda hardcoded em pt-BR (sem `strings.xml` completo), sem tema claro, sem ETag/versão nos conflitos de sync, sem upload automático de backup `.zip` separado do sync, `buildToolsVersion` 34.0.0 (SDK local só tem 33/34). FLAG_SECURE não é detectável por API pública.
 
 ## Sincronização online (novo em 1.2.0)
 

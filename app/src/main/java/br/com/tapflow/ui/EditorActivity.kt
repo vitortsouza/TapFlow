@@ -87,7 +87,7 @@ class EditorActivity : Activity() {
             contentDescription = "Voltar"
             setOnClickListener { finish() }
         }
-        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 44f), Ui.dp(this@EditorActivity, 44f)))
+        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 48f), Ui.dp(this@EditorActivity, 48f)))
         val titleCol = Ui.column(this)
         titleView = Ui.tv(this, script.name, 18f, Ui.FG, true)
         subView = Ui.tv(this, script.summaryLine(), 12f, Ui.MUTED)
@@ -102,14 +102,14 @@ class EditorActivity : Activity() {
             contentDescription = "Desfazer"
             setOnClickListener { undo() }
         }
-        header.addView(undoBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 44f)))
+        header.addView(undoBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 48f), Ui.dp(this@EditorActivity, 48f)))
         val redoBtn = Ui.tv(this, "↷", 20f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
             isClickable = true
             contentDescription = "Refazer"
             setOnClickListener { redo() }
         }
-        header.addView(redoBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 44f)))
+        header.addView(redoBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 48f), Ui.dp(this@EditorActivity, 48f)))
         val play = Ui.tv(this, "▶", 16f, Ui.BG, true).apply {
             gravity = Gravity.CENTER
             background = Ui.rounded(Ui.ACCENT, 20f, this@EditorActivity)
@@ -117,14 +117,14 @@ class EditorActivity : Activity() {
             contentDescription = "Testar script"
             setOnClickListener { test() }
         }
-        header.addView(play, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 44f), Ui.dp(this@EditorActivity, 44f)))
+        header.addView(play, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 48f), Ui.dp(this@EditorActivity, 48f)))
         val moreBtn = Ui.tv(this, "⋮", 20f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
             isClickable = true
             contentDescription = "Mais opções"
             setOnClickListener { scriptMenu() }
         }
-        header.addView(moreBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 44f)))
+        header.addView(moreBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 48f), Ui.dp(this@EditorActivity, 48f)))
         rootView.addView(header, Ui.matchWrap())
         rootView.addView(Ui.spacer(this, 10f))
 
@@ -158,7 +158,7 @@ class EditorActivity : Activity() {
 
             override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
                 super.clearView(recyclerView, viewHolder)
-                repo.save(script)
+                saveScript()
                 updateHeader()
             }
 
@@ -221,7 +221,7 @@ class EditorActivity : Activity() {
                 val n = input.text.toString().trim()
                 if (n.isNotEmpty()) {
                     script.name = n
-                    repo.save(script)
+                    saveScript()
                     updateHeader()
                 }
             }
@@ -231,7 +231,7 @@ class EditorActivity : Activity() {
 
     private fun scriptMenu() {
         val items = arrayOf(
-            "Configurar execução", "↶ Desfazer", "↷ Refazer",
+            "Configurar execução", "Pré-visualizar pinos", "↶ Desfazer", "↷ Refazer",
             "Compartilhar", "Exportar arquivo", "Duplicar", "Excluir"
         )
         AlertDialog.Builder(this, Ui.dialogTheme())
@@ -239,19 +239,39 @@ class EditorActivity : Activity() {
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> execOptions()
-                    1 -> undo()
-                    2 -> redo()
-                    3 -> share()
-                    4 -> exportFile()
-                    5 -> {
+                    1 -> previewPins()
+                    2 -> undo()
+                    3 -> redo()
+                    4 -> share()
+                    5 -> exportFile()
+                    6 -> {
                         val copy = repo.duplicate(script)
                         finish()
                         startActivity(intent.putExtra(EXTRA_ID, copy.id))
                     }
-                    6 -> confirmDelete()
+                    7 -> confirmDelete()
                 }
             }
             .show()
+    }
+
+    private fun previewPins() {
+        if (!TapService.isConnected) {
+            Overlays.toast(this, "Ative a acessibilidade primeiro")
+            return
+        }
+        ScriptValidator.validate(script) { repo.get(it) }?.let { msg ->
+            Overlays.toast(this, "Corrija: $msg")
+            return
+        }
+        Player.preview(this, script)
+    }
+
+    /** Salva o script atual e avisa se a escrita em disco falhar. */
+    private fun saveScript(): Boolean {
+        val ok = repo.save(script, markDirty = true)
+        if (!ok) Overlays.toast(this, "Falha ao salvar o script")
+        return ok
     }
 
     /** Guarda o estado atual (JSON) antes de uma alteração; mantém as 20 últimas. */
@@ -287,7 +307,7 @@ class EditorActivity : Activity() {
         val restored = runCatching { Script.fromJson(org.json.JSONObject(json)) }.getOrNull() ?: return
         restored.id = script.id
         script = restored
-        repo.save(script)
+        saveScript()
         adapter.notifyDataSetChanged()
         updateHeader()
     }
@@ -358,7 +378,7 @@ class EditorActivity : Activity() {
         targetBtn = Ui.btn(ctx, "App alvo: ${AppPicker.labelFor(ctx, script.targetPackage)}") {
             AppPicker.show(this, script.targetPackage) { app ->
                 script.targetPackage = app?.packageName ?: ""
-                repo.save(script)
+                saveScript()
                 updateHeader()
                 targetBtn?.text = "App alvo: ${AppPicker.labelFor(ctx, script.targetPackage)}"
             }
@@ -389,7 +409,7 @@ class EditorActivity : Activity() {
                 script.jitterTimePct = jitterField.text.toString().toIntOrNull()?.coerceIn(0, 40) ?: script.jitterTimePct
                 script.jitterPosPx = jitterPosField.text.toString().toIntOrNull()?.coerceIn(0, 40) ?: script.jitterPosPx
                 script.autoRun = autoRunBox.isChecked
-                repo.save(script)
+                saveScript()
                 updateHeader()
             }
             .setNegativeButton("Cancelar", null)
@@ -418,7 +438,7 @@ class EditorActivity : Activity() {
             .setItems(options) { _, which ->
                 if (which == 0) {
                     script.trigger = null
-                    repo.save(script)
+                    saveScript()
                     updateHeader()
                     return@setItems
                 }
@@ -485,7 +505,7 @@ class EditorActivity : Activity() {
                     packageName = pkgField.text.toString().trim(),
                     once = once.isChecked
                 )
-                repo.save(script)
+                saveScript()
                 updateHeader()
                 Overlays.toast(ctx, "Gatilho salvo")
             }
@@ -499,7 +519,7 @@ class EditorActivity : Activity() {
             .setItems(arrayOf("Desativar", "Definir horário")) { _, which ->
                 if (which == 0) {
                     script.schedule = Schedule(enabled = false)
-                    repo.save(script)
+                    saveScript()
                     Scheduler.cancel(this, script.id)
                     updateHeader()
                     return@setItems
@@ -510,7 +530,7 @@ class EditorActivity : Activity() {
                     { _, hour, minute ->
                         val sched = Schedule(hour, minute, true)
                         script.schedule = sched
-                        repo.save(script)
+                        saveScript()
                         Scheduler.scheduleNext(this, script)
                         updateHeader()
                         Overlays.toast(this, "Agendado para %02d:%02d".format(hour, minute))
@@ -560,7 +580,7 @@ class EditorActivity : Activity() {
                     offsetPath(copy.path2, dx * i, dy * i)
                     script.steps.add(index + i, copy)
                 }
-                repo.save(script)
+                saveScript()
                 adapter.notifyDataSetChanged()
                 updateHeader()
             }
@@ -641,7 +661,7 @@ class EditorActivity : Activity() {
             runOnUiThread {
                 pushUndo()
                 script.steps.addAll(rec.steps)
-                repo.save(script)
+                saveScript()
                 adapter.notifyDataSetChanged()
                 updateHeader()
                 Overlays.toast(this, "${rec.steps.size} passos adicionados")
@@ -665,7 +685,7 @@ class EditorActivity : Activity() {
                     val end = Step(type = StepType.LOOP_END, delayMs = 0)
                     script.steps.add(start)
                     script.steps.add(end)
-                    repo.save(script)
+                    saveScript()
                     adapter.notifyDataSetChanged()
                     updateHeader()
                     showStepDialog(script.steps.size - 2)
@@ -677,7 +697,7 @@ class EditorActivity : Activity() {
                         pushUndo()
                         val step = Step(type = StepType.RUN_SCRIPT, scriptId = target.id, repeat = 1, delayMs = 500)
                         script.steps.add(step)
-                        repo.save(script)
+                        saveScript()
                         adapter.notifyItemInserted(script.steps.size - 1)
                         updateHeader()
                         showStepDialog(script.steps.size - 1)
@@ -707,7 +727,7 @@ class EditorActivity : Activity() {
                     4 -> step.type = StepType.WAIT
                 }
                 script.steps.add(step)
-                repo.save(script)
+                saveScript()
                 adapter.notifyItemInserted(script.steps.size - 1)
                 updateHeader()
                 showStepDialog(script.steps.size - 1)
@@ -779,7 +799,7 @@ class EditorActivity : Activity() {
                                     step.scriptId = target.id
                                     step.type = StepType.RUN_SCRIPT
                                     if (step.repeat < 1) step.repeat = 1
-                                    repo.save(script)
+                                    saveScript()
                                     adapter.notifyItemChanged(index)
                                     showStepDialog(index)
                                 }
@@ -791,7 +811,7 @@ class EditorActivity : Activity() {
                     if (type == StepType.LONG_PRESS && step.holdMs < 400) step.holdMs = 800
                     if (type == StepType.SWIPE && step.durationMs < 80) step.durationMs = 240
                     if (type == StepType.RUN_SCRIPT && step.repeat < 1) step.repeat = 1
-                    repo.save(script)
+                    saveScript()
                     adapter.notifyItemChanged(index)
                     showStepDialog(index)
                 })
@@ -830,7 +850,7 @@ class EditorActivity : Activity() {
                     if (target != null) {
                         pushUndo()
                         step.scriptId = target.id
-                        repo.save(script)
+                        saveScript()
                         adapter.notifyItemChanged(index)
                         showStepDialog(index)
                     }
@@ -934,7 +954,7 @@ class EditorActivity : Activity() {
                     f.text.toString().toFloatOrNull()?.let { v -> step.y2 = (v / 100f).coerceIn(0f, 1f) }
                 }
                 syncSwipePath(step)
-                repo.save(script)
+                saveScript()
                 adapter.notifyDataSetChanged()
                 updateHeader()
                 dialog.dismiss()
@@ -949,14 +969,14 @@ class EditorActivity : Activity() {
                         0 -> {
                             pushUndo()
                             script.steps.add(index + 1, step.copyDeep())
-                            repo.save(script)
+                            saveScript()
                             adapter.notifyItemInserted(index + 1)
                         }
                         1 -> {
                             pushUndo()
                             val w = Step(type = StepType.WAIT, delayMs = 1000)
                             script.steps.add(index + 1, w)
-                            repo.save(script)
+                            saveScript()
                             adapter.notifyItemInserted(index + 1)
                         }
                         2 -> {
@@ -966,7 +986,7 @@ class EditorActivity : Activity() {
                                 pushUndo()
                                 script.steps.add(index, Step(type = StepType.LOOP_START, repeat = 2, delayMs = 0))
                                 script.steps.add(index + 2, Step(type = StepType.LOOP_END, delayMs = 0))
-                                repo.save(script)
+                                saveScript()
                                 adapter.notifyDataSetChanged()
                             }
                         }
@@ -976,7 +996,7 @@ class EditorActivity : Activity() {
                         4 -> {
                             pushUndo()
                             deleteStepAt(index)
-                            repo.save(script)
+                            saveScript()
                             adapter.notifyDataSetChanged()
                         }
                     }
@@ -1104,10 +1124,16 @@ class EditorActivity : Activity() {
             col.addView(title)
             col.addView(sub)
             row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val handle = Ui.tv(ctx, "≡", 20f, Ui.MUTED, true).apply { gravity = Gravity.CENTER }
-            row.addView(handle, LinearLayout.LayoutParams(Ui.dp(ctx, 34f), Ui.dp(ctx, 34f)))
-            val more = Ui.tv(ctx, "⋮", 18f, Ui.FG, true).apply { gravity = Gravity.CENTER }
-            row.addView(more, LinearLayout.LayoutParams(Ui.dp(ctx, 30f), Ui.dp(ctx, 34f)))
+            val handle = Ui.tv(ctx, "≡", 20f, Ui.MUTED, true).apply {
+                gravity = Gravity.CENTER
+                contentDescription = "Arrastar para reordenar"
+            }
+            row.addView(handle, LinearLayout.LayoutParams(Ui.dp(ctx, 44f), Ui.dp(ctx, 48f)))
+            val more = Ui.tv(ctx, "⋮", 18f, Ui.FG, true).apply {
+                gravity = Gravity.CENTER
+                contentDescription = "Opções do passo"
+            }
+            row.addView(more, LinearLayout.LayoutParams(Ui.dp(ctx, 48f), Ui.dp(ctx, 48f)))
             return VH(row, badge, title, sub, handle, more)
         }
 
@@ -1168,7 +1194,7 @@ class EditorActivity : Activity() {
                             } else {
                                 pushUndo()
                                 script.steps.add(i + 1, step.copyDeep())
-                                repo.save(script)
+                                saveScript()
                                 adapter.notifyDataSetChanged()
                                 updateHeader()
                             }
@@ -1176,7 +1202,7 @@ class EditorActivity : Activity() {
                         2 -> {
                             pushUndo()
                             deleteStepAt(i)
-                            repo.save(script)
+                            saveScript()
                             adapter.notifyDataSetChanged()
                             updateHeader()
                         }

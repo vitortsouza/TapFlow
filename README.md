@@ -5,7 +5,7 @@
 App Android (sem root, offline) que **grava** toques e gestos em qualquer app, **edita** os passos e **reproduz** com o mesmo timing.
 
 - **Pacote:** `br.com.tapflow`
-- **Versão:** 1.4.0 (10)
+- **Versão:** 1.4.1 (11)
 - **minSdk 26 · targetSdk 35 · compileSdk 35**
 - **Kotlin + Android Views (programáticas)**, sem Compose, sem Room, sem rede
 - **APK:** `app/build/outputs/apk/debug/app-debug.apk`
@@ -45,7 +45,10 @@ Instalar no aparelho: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - **Loops**: envolver passos em Início/Fim do loop (N repetições) e chamar **subscripts** com repetição; validação de loops e ciclos antes de rodar.
 - **Pinos durante a gravação**: ver/ocultar na barra; na pausa, o botão *Ajustar* permite arrastar os pinos para corrigir a posição. Rascunho da gravação é recuperável se o serviço cair.
 - Reproduzir com loop, intervalo, velocidade, variação humana e "parar após N".
-- **Sincronização automática opcional** ao abrir o app (1× por dia).
+- **Sincronização automática opcional** ao abrir o app (1× por dia), com contagem de scripts pendentes de envio.
+- **Pré-visualizar pinos**: percorre os pinos do script sem tocar na tela (menu ⋮ na tela inicial ou no editor).
+- Falha ao salvar script/gravação é avisada (o rascunho da gravação é mantido).
+- Botões das barras flutuantes expostos ao TalkBack; alvos de toque principais com 48 dp.
 - Painel flutuante (pílula 252×48 dp) com ▶/⏸, ⏺, ⏹, olho, recolher e menu com lista de gravações.
 - Pinos numerados mostrando cada clique.
 - Gatilho por texto/ID de botão/notificação, agendamento diário, gestos de 2 dedos.

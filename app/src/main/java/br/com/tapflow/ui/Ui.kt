@@ -52,6 +52,7 @@ object Ui {
         onClick: () -> Unit
     ): TextView = tv(ctx, label, 14f, if (primary) BG else if (danger) DANGER else FG, true).apply {
         gravity = Gravity.CENTER
+        minHeight = dp(ctx, 48f)
         background = rounded(
             when {
                 primary -> ACCENT

@@ -1,4 +1,4 @@
-# TapFlow 1.3.0 — lista de testes no aparelho
+# TapFlow 1.4.1 — lista de testes no aparelho
 
 Aparelho: Samsung SM-S916B (Android 17). App instalado como **TapFlow** (`br.com.tapflow`).
 Marque cada item; os que falharem viram bug com o número do item.

@@ -46,7 +46,12 @@ class ScriptRepo(private val ctx: Context) {
         return if (f.exists()) readFile(f) else null
     }
 
-    fun save(script: Script): Script {
+    /**
+     * Salva o script. Devolve false se a escrita em disco falhar (o arquivo
+     * anterior fica intacto). Scripts alterados localmente viram "pendentes"
+     * para a sincronização quando [markDirty] é true.
+     */
+    fun save(script: Script, markDirty: Boolean = true): Boolean {
         script.updatedAt = System.currentTimeMillis()
         val target = File(dir, "${script.id}.json")
         // novo script: coloca no fim da lista
@@ -55,16 +60,21 @@ class ScriptRepo(private val ctx: Context) {
                 ?.mapNotNull { readFile(it) }?.maxOfOrNull { it.order } ?: 0L
             script.order = maxOrder + 1L
         }
-        if (!writeAtomic(target, script.toJson().toString())) {
+        val ok = writeAtomic(target, script.toJson().toString())
+        if (!ok) {
             TapLog.e("Repo", "falha ao salvar ${script.id}")
+            invalidate(script.id)
+            return false
         }
+        if (markDirty) SyncState.markDirty(ctx, script.id)
         invalidate(script.id)
-        return script
+        return true
     }
 
-    fun delete(id: String) {
+    fun delete(id: String, markDirty: Boolean = true) {
         val ok = File(dir, "$id.json").delete()
         if (!ok) TapLog.d("Repo", "arquivo não removido: $id")
+        if (markDirty) SyncState.markDirty(ctx, id)
         invalidate(id)
     }
 
@@ -84,7 +94,7 @@ class ScriptRepo(private val ctx: Context) {
         val s = Script.fromJson(JSONObject(text))
         s.id = java.util.UUID.randomUUID().toString()
         s.createdAt = System.currentTimeMillis()
-        save(s)
+        if (save(s)) s else null
     }.onFailure { TapLog.e("Repo", "import inválido", it) }.getOrNull()
 
     fun toFile(script: Script, target: File): File {
@@ -106,6 +116,7 @@ class ScriptRepo(private val ctx: Context) {
         if (!writeAtomic(target, script.toJson().toString())) {
             TapLog.e("Repo", "falha ao salvar ordem ${script.id}")
         }
+        SyncState.markDirty(ctx, script.id)
         invalidate(script.id)
     }
 

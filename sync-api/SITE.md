@@ -10,15 +10,18 @@
 
 ## Endpoints
 
-- `GET /health` — health check
-- `POST /auth/register` — { email, password } → { token, userId }
-- `POST /auth/login` — { email, password } → { token, userId }
-- `GET /scripts` — list scripts (Bearer token)
-- `GET /scripts/:id` — get script (Bearer token)
-- `PUT /scripts/:id` — create/update script (Bearer token, body = script JSON)
-- `DELETE /scripts/:id` — delete script (Bearer token)
-- `POST /backup` — upload zip (Bearer token, body = zip bytes)
-- `GET /backup` — download latest zip (Bearer token)
+O cliente Android usa o prefixo `/v1`. O Worker aceita `/v1/...` e também os
+caminhos antigos sem versão (compatibilidade).
+
+- `GET /v1/health` — health check
+- `POST /v1/auth/register` — { email, password } → { token, userId }
+- `POST /v1/auth/login` — { email, password } → { token, userId }
+- `GET /v1/scripts` — list scripts (Bearer token)
+- `GET /v1/scripts/:id` — get script (Bearer token)
+- `PUT /v1/scripts/:id` — create/update script (Bearer token, body = script JSON)
+- `DELETE /v1/scripts/:id` — delete script (Bearer token)
+- `POST /v1/backup` — upload zip (Bearer token, body = zip bytes)
+- `GET /v1/backup` — download latest zip (Bearer token)
 
 ## Auth
 

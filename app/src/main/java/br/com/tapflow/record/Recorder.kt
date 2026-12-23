@@ -18,7 +18,10 @@ import kotlin.math.hypot
  * rede contra o eco do gesto reenviado (o overlay já filtra, mas se o eco escapar por
  * um frame ele não vira passo duplicado).
  */
-class Recorder(private val screenSize: () -> Pair<Int, Int>) {
+class Recorder(
+    private val screenSize: () -> Pair<Int, Int>,
+    private val clock: () -> Long = { SystemClock.uptimeMillis() }
+) {
 
     private val steps = mutableListOf<Step>()
     private var lastEnd = 0L
@@ -35,7 +38,7 @@ class Recorder(private val screenSize: () -> Pair<Int, Int>) {
 
     fun start() {
         steps.clear()
-        lastEnd = SystemClock.uptimeMillis()
+        lastEnd = clock()
         started = true
         lastTapX = Float.NaN
         lastTapY = Float.NaN
@@ -148,14 +151,14 @@ class Recorder(private val screenSize: () -> Pair<Int, Int>) {
 
     /** Fim de uma pausa de gravação: o próximo passo não herda o tempo parado. */
     fun markBreak() {
-        lastEnd = SystemClock.uptimeMillis()
+        lastEnd = clock()
     }
 
     fun addWait(ms: Long) {
         val step = Step(type = StepType.WAIT, delayMs = ms.coerceIn(50L, 30000L))
         if (!started) started = true
         steps.add(step)
-        lastEnd = SystemClock.uptimeMillis() + step.delayMs
+        lastEnd = clock() + step.delayMs
     }
 
     private fun delayFor(downAt: Long): Long {

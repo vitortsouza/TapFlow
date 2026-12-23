@@ -24,6 +24,7 @@ class PanelView(context: Context) : View(context) {
         set(value) {
             field = value
             invalidate()
+            a11y.notifyChanged()
         }
 
     var collapsed: Boolean = false
@@ -32,6 +33,7 @@ class PanelView(context: Context) : View(context) {
                 field = value
                 requestLayout()
                 invalidate()
+                a11y.notifyChanged()
             }
         }
 
@@ -71,8 +73,46 @@ class PanelView(context: Context) : View(context) {
     private var longFired = false
     private val longRunnable = Runnable { longFired = true; onLongPress() }
 
+    private val a11y = CanvasActionsHelper(this) { a11yActions() }
+
     init {
-        contentDescription = "Painel do TapFlow: tocar alterna execução, segurar abre o menu"
+        accessibilityDelegate = a11y
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    private fun rectAround(cx: Float, cy: Float, half: Float): android.graphics.Rect =
+        android.graphics.Rect((cx - half).toInt(), (cy - half).toInt(), (cx + half).toInt(), (cy + half).toInt())
+
+    private fun a11yActions(): List<CanvasAction> {
+        if (collapsed) {
+            return listOf(
+                CanvasAction("Expandir painel do TapFlow", android.graphics.Rect(0, 0, width, height)) {
+                    onAction(Action.EXPAND)
+                }
+            )
+        }
+        val out = ArrayList<CanvasAction>()
+        val half = dp(19f)
+        val runLabel = if (state.running && !state.paused) "Pausar execução" else "Executar"
+        val eyeLabel = if (state.pointsVisible) "Ocultar cliques" else "Mostrar cliques"
+        if (vertical) {
+            val cx = width / 2f
+            out.add(CanvasAction(runLabel, rectAround(cx, playY, half)) { onAction(Action.PLAY_PAUSE) })
+            out.add(CanvasAction("Gravar", rectAround(cx, recordY, half)) { onAction(Action.RECORD) })
+            out.add(CanvasAction("Parar execução", rectAround(cx, stopY, half)) { onAction(Action.STOP) })
+            out.add(CanvasAction(eyeLabel, rectAround(cx, eyeY, half)) { onAction(Action.EYE) })
+            out.add(CanvasAction("Fechar painel", rectAround(cx, closeY, half)) { onAction(Action.CLOSE) })
+            out.add(CanvasAction("Recolher painel", rectAround(cx, collapseY, half)) { onAction(Action.COLLAPSE) })
+        } else {
+            val cy = height / 2f
+            out.add(CanvasAction(runLabel, rectAround(playX, cy, half)) { onAction(Action.PLAY_PAUSE) })
+            out.add(CanvasAction("Gravar", rectAround(recordX, cy, half)) { onAction(Action.RECORD) })
+            out.add(CanvasAction("Parar execução", rectAround(stopX, cy, half)) { onAction(Action.STOP) })
+            out.add(CanvasAction(eyeLabel, rectAround(eyeX, cy, half)) { onAction(Action.EYE) })
+            out.add(CanvasAction("Fechar painel", rectAround(closeX, cy, half)) { onAction(Action.CLOSE) })
+            out.add(CanvasAction("Recolher painel", rectAround(collapseX, cy, half)) { onAction(Action.COLLAPSE) })
+        }
+        return out
     }
     private val collapseRunnable = Runnable { if (!state.running) onAutoCollapse() }
 

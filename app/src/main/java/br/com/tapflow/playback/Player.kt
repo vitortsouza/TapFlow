@@ -63,6 +63,10 @@ object Player {
     /** Identificador da execução atual. Execuções antigas não mexem mais no estado. */
     private var runId = 0
 
+    /** Pré-visualização dos pinos (sem disparar gestos). */
+    private var previewJob: Job? = null
+    private var previewId = 0
+
     fun attach(svc: TapService) {
         service = svc
         appCtx = svc.applicationContext
@@ -115,6 +119,9 @@ object Player {
             Overlays.toast(ctx, "Script sem passos")
             return
         }
+        previewId++
+        previewJob?.cancel()
+        previewJob = null
         val previous = job
         job = null
         if (previous != null && previous.isActive) {
@@ -205,8 +212,52 @@ object Player {
         Overlays.setPointsVisible(visible)
     }
 
+    /**
+     * Mostra os pinos do script e percorre os passos em sequência, sem tocar na tela.
+     * Serve para conferir o caminho antes de executar.
+     */
+    fun preview(ctx: Context, script: Script) {
+        appCtx = ctx.applicationContext
+        if (service == null) {
+            Overlays.toast(ctx, "Ative o serviço de acessibilidade do TapFlow")
+            return
+        }
+        if (_state.value.running) {
+            Overlays.toast(ctx, "Pare a execução atual antes de pré-visualizar")
+            return
+        }
+        if (script.steps.isEmpty()) return
+        previewJob?.cancel()
+        val id = ++previewId
+        Overlays.showPoints(script)
+        val seq = script.steps.indices.filter { i ->
+            val t = script.steps[i].type
+            t != StepType.WAIT && t != StepType.LOOP_END
+        }
+        previewJob = scope.launch {
+            try {
+                if (seq.isEmpty()) {
+                    delay(1200)
+                } else {
+                    for (i in seq) {
+                        if (previewId != id) return@launch
+                        Overlays.highlightPin(i)
+                        val ms = script.steps[i].totalMs().coerceIn(350L, 1100L)
+                        delay(ms)
+                    }
+                    delay(300)
+                }
+            } finally {
+                if (previewId == id && !_state.value.running) Overlays.hidePoints()
+            }
+        }
+    }
+
     fun stop() {
         runId++
+        previewId++
+        previewJob?.cancel()
+        previewJob = null
         val j = job
         job = null
         if (j != null && j.isActive) {

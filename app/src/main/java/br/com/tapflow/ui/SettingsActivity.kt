@@ -51,7 +51,7 @@ class SettingsActivity : Activity() {
             contentDescription = "Voltar"
             setOnClickListener { finish() }
         }
-        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@SettingsActivity, 44f), Ui.dp(this@SettingsActivity, 44f)))
+        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@SettingsActivity, 48f), Ui.dp(this@SettingsActivity, 48f)))
         header.addView(Ui.tv(this, "Ajustes", 24f, Ui.FG, true))
         root.addView(header)
         root.addView(Ui.spacer(this, 14f))
@@ -199,6 +199,11 @@ class SettingsActivity : Activity() {
         val syncCard = Ui.card(this, Ui.tv(this, "Sincronização online", 15f, Ui.FG, true))
         syncCard.addView(Ui.spacer(this, 8f))
         syncCard.addView(Ui.tv(this, "Backup e sincronização de scripts na nuvem (Cloudflare).", 12f, Ui.MUTED))
+        val pendingSync = br.com.tapflow.data.SyncState.pendingCount(this)
+        if (pendingSync > 0) {
+            syncCard.addView(Ui.spacer(this, 6f))
+            syncCard.addView(Ui.tv(this, "$pendingSync script(s) com alterações ainda não enviadas.", 12f, Ui.ACCENT))
+        }
         syncCard.addView(Ui.spacer(this, 8f))
         syncCard.addView(Ui.btn(this, "Abrir sincronização") {
             startActivity(Intent(this@SettingsActivity, SyncActivity::class.java))

@@ -4,6 +4,7 @@ import android.content.Context
 import br.com.tapflow.core.Script
 import br.com.tapflow.data.ScriptRepo
 import br.com.tapflow.data.Settings
+import br.com.tapflow.data.SyncState
 import br.com.tapflow.data.TapLog
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -67,8 +68,14 @@ class SyncManager(private val ctx: Context) {
             val scripts = repo.list()
             var count = 0
             for (s in scripts) {
-                request("PUT", "/scripts/${s.id}", s.toJson().toString(), token)
-                count++
+                try {
+                    request("PUT", "/scripts/${s.id}", s.toJson().toString(), token)
+                    SyncState.clearDirty(ctx, s.id)
+                    count++
+                } catch (e: Exception) {
+                    TapLog.e("Sync", "falha ao enviar ${s.id}; $count script(s) já enviados", e)
+                    throw e
+                }
             }
             count
         }.onFailure { TapLog.e("Sync", "falha no push", it) }
@@ -90,7 +97,7 @@ class SyncManager(private val ctx: Context) {
                 val remote = parseRemote(arr.getJSONObject(i)) ?: continue
                 val local = repo.get(remote.id)
                 if (local == null || remote.updatedAt > local.updatedAt) {
-                    repo.save(remote)
+                    repo.save(remote, markDirty = false)
                     count++
                 }
             }
@@ -130,6 +137,7 @@ class SyncManager(private val ctx: Context) {
                 }
             }
             val pushed = pushAll().getOrElse { throw it }
+            SyncState.clearAll(ctx)
             Pair(pushed, deleted)
         }.onFailure { TapLog.e("Sync", "falha no pushReplace", it) }
     }
@@ -150,12 +158,13 @@ class SyncManager(private val ctx: Context) {
             }
             val previous = repo.list().map { Script.fromJson(JSONObject(it.toJson().toString())) }
             try {
-                previous.forEach { repo.delete(it.id) }
-                remote.forEach { repo.save(it) }
+                previous.forEach { repo.delete(it.id, markDirty = false) }
+                remote.forEach { repo.save(it, markDirty = false) }
+                SyncState.clearAll(ctx)
             } catch (e: Exception) {
                 // restaura o estado local anterior para nao perder dados
                 runCatching { repo.invalidateAll() }
-                previous.forEach { runCatching { repo.save(it) } }
+                previous.forEach { runCatching { repo.save(it, markDirty = false) } }
                 throw e
             }
             remote.size
@@ -215,7 +224,8 @@ class SyncManager(private val ctx: Context) {
     }
 
     private fun requestOnce(method: String, path: String, body: String?, token: String?): String {
-        val conn = URL(baseUrl() + path).openConnection() as HttpURLConnection
+        val versioned = if (path.startsWith("/v1")) path else "/v1$path"
+        val conn = URL(baseUrl() + versioned).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
             conn.connectTimeout = 15_000
