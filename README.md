@@ -5,7 +5,7 @@
 App Android (sem root, offline) que **grava** toques e gestos em qualquer app, **edita** os passos e **reproduz** com o mesmo timing.
 
 - **Pacote:** `br.com.tapflow`
-- **Versão:** 1.3.0 (9)
+- **Versão:** 1.4.0 (10)
 - **minSdk 26 · targetSdk 35 · compileSdk 35**
 - **Kotlin + Android Views (programáticas)**, sem Compose, sem Room, sem rede
 - **APK:** `app/build/outputs/apk/debug/app-debug.apk`
@@ -13,9 +13,9 @@ App Android (sem root, offline) que **grava** toques e gestos em qualquer app, *
 ## Como buildar (WSL)
 
 ```bash
-wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew compileDebugKotlin'
-wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew assembleDebug'
-wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew lintDebug'
+wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/Android/TapFlow && bash ./gradlew compileDebugKotlin'
+wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/Android/TapFlow && bash ./gradlew assembleDebug'
+wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/Android/TapFlow && bash ./gradlew lintDebug'
 ```
 
 SDK esperado em `/home/vitor/android-sdk` (configurado em `local.properties`).

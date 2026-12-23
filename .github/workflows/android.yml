@@ -16,11 +16,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - uses: gradle/actions/setup-gradle@v4
+
       - uses: android-actions/setup-android@v3
+
+      - name: Testes unitarios
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build (compile + lint + apk)
         run: |
-          chmod +x gradlew
           ./gradlew compileDebugKotlin lintDebug assembleDebug --no-daemon --stacktrace
 
       - uses: actions/upload-artifact@v4

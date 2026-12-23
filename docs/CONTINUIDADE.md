@@ -28,7 +28,7 @@ Automatizador de toques por **acessibilidade** (sem root, offline, sem anúncios
 | Item | Valor |
 |---|---|
 | SO de trabalho | Windows + Git Bash; build dentro do **WSL Ubuntu** |
-| Projeto | `/mnt/c/Scripts/auto-clicker` (Windows: `C:\Scripts\auto-clicker`) |
+| Projeto | `/mnt/c/Scripts/Android/TapFlow` (Windows: `C:\Scripts\Android\TapFlow`) |
 | JDK | OpenJDK 17 (`/usr/bin/java`) |
 | Android SDK | `/home/vitor/android-sdk` (platforms 33/35, build-tools 33/34) |
 | Gradle | wrapper 8.9 (offline já populado no cache) |
@@ -38,11 +38,13 @@ Comandos:
 
 ```bash
 # compilar
-MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew compileDebugKotlin'
+MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/Android/TapFlow && bash ./gradlew compileDebugKotlin'
+# testar
+MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/Android/TapFlow && bash ./gradlew testDebugUnitTest'
 # gerar APK
-MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew assembleDebug'
+MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/Android/TapFlow && bash ./gradlew assembleDebug'
 # lint (aborta em erro)
-MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/auto-clicker && bash ./gradlew lintDebug'
+MSYS2_ARG_CONV_EXCL='*' wsl.exe -d Ubuntu bash -lc 'cd /mnt/c/Scripts/Android/TapFlow && bash ./gradlew lintDebug'
 # instalar
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -105,6 +107,16 @@ Limitações conhecidas:
 ## 5. Estado atual / o que falta
 
 Concluído: M1–M5 + revisão técnica completa (bugs críticos, segurança, dados, UI, testes de build e release).
+
+## Versão 1.4.0 — auditoria aplicada
+
+- **Coordenadas:** toque salvo na posição do `ACTION_DOWN`; `Recorder` lê a tela na hora; `TapService` usa `maximumWindowMetrics`; pinos usam a dimensão física do display.
+- **Player:** `runId` evita que uma execução antiga apague o estado da nova; subscripts respeitam atraso, jitter e WAIT; blocos `LOOP_START`/`LOOP_END` (JSON v3) com validação de loops e ciclos (`ScriptValidator`).
+- **Gravação:** pinos visíveis durante a gravação (botão na barra e em Ajustes); na pausa, o botão *Ajustar* permite arrastar pinos; barra em duas linhas; rascunho da gravação em disco com recuperação na tela inicial.
+- **Dados:** `ScriptRepo` usa `Files.move` atômico e ignora `.bad`/`.tmp`; `SyncManager` valida HTTPS, faz retry e não apaga locais antes de validar o `pullReplace`.
+- **Segurança do Worker:** `JWT_SECRET` obrigatório (sem valor padrão), rate-limit em login/registro, validação de entrada, retenção de backups e erro 500 genérico. Configure com `wrangler secret put JWT_SECRET` (32+ caracteres) e, se quiser restringir o navegador, `wrangler secret put CORS_ORIGIN`.
+- **Continuidade:** sync automático ao abrir o app (1× por dia), `MY_PACKAGE_REPLACED` no `BootReceiver`, painel cancela o escopo no detach, testes unitários de `ScriptValidator` no CI.
+- **Editor:** campos de X/Y/X2/Y2 em %, mini-mapa na proporção real, undo/redo no cabeçalho, validação antes de testar/rodar.
 
 ## Sincronização online (novo em 1.2.0)
 

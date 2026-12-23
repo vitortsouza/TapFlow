@@ -23,3 +23,15 @@
 ## Auth
 
 JWT (HS256), 30-day expiry. Secret stored as `JWT_SECRET` env var.
+
+**Obrigatório:** `wrangler secret put JWT_SECRET` (mínimo 32 caracteres). Sem ele o
+worker responde 500 e não emite/aceita tokens (não existe mais segredo padrão).
+
+Opcional: `wrangler secret put CORS_ORIGIN` (padrão `https://vitortsouza.github.io`)
+para restringir chamadas de navegador. O app Android não depende de CORS.
+
+## Limites
+
+- Login/registro: 10 tentativas por minuto por IP (por isolate).
+- Script JSON: até 512 KB, com `steps` obrigatório; `updatedAt` futuro é limitado ao relógio do servidor.
+- Backup: até 10 MB, mantendo os últimos 10 por usuário no R2.
