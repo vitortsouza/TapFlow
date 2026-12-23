@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import br.com.tapflow.access.TapService
 import br.com.tapflow.core.Script
+import br.com.tapflow.core.ScriptValidator
 import br.com.tapflow.core.Schedule
 import br.com.tapflow.core.Step
 import br.com.tapflow.core.StepType
@@ -41,6 +42,7 @@ class EditorActivity : Activity() {
     private val adapter = StepAdapter()
     private lateinit var touchHelper: ItemTouchHelper
     private var pinsOn = false
+    private lateinit var pinsBtn: TextView
     private var stepDialog: AlertDialog? = null
     private val undoStack = ArrayDeque<String>()
     private val redoStack = ArrayDeque<String>()
@@ -82,9 +84,10 @@ class EditorActivity : Activity() {
         val back = Ui.tv(this, "‹", 28f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
             isClickable = true
+            contentDescription = "Voltar"
             setOnClickListener { finish() }
         }
-        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 36f), Ui.dp(this@EditorActivity, 44f)))
+        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 44f), Ui.dp(this@EditorActivity, 44f)))
         val titleCol = Ui.column(this)
         titleView = Ui.tv(this, script.name, 18f, Ui.FG, true)
         subView = Ui.tv(this, script.summaryLine(), 12f, Ui.MUTED)
@@ -93,19 +96,35 @@ class EditorActivity : Activity() {
         titleCol.isClickable = true
         titleCol.setOnClickListener { rename() }
         header.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val undoBtn = Ui.tv(this, "↶", 20f, Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            contentDescription = "Desfazer"
+            setOnClickListener { undo() }
+        }
+        header.addView(undoBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 44f)))
+        val redoBtn = Ui.tv(this, "↷", 20f, Ui.FG, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            contentDescription = "Refazer"
+            setOnClickListener { redo() }
+        }
+        header.addView(redoBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 44f)))
         val play = Ui.tv(this, "▶", 16f, Ui.BG, true).apply {
             gravity = Gravity.CENTER
             background = Ui.rounded(Ui.ACCENT, 20f, this@EditorActivity)
             isClickable = true
+            contentDescription = "Testar script"
             setOnClickListener { test() }
         }
-        header.addView(play, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 40f)))
+        header.addView(play, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 44f), Ui.dp(this@EditorActivity, 44f)))
         val moreBtn = Ui.tv(this, "⋮", 20f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
             isClickable = true
+            contentDescription = "Mais opções"
             setOnClickListener { scriptMenu() }
         }
-        header.addView(moreBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 34f), Ui.dp(this@EditorActivity, 40f)))
+        header.addView(moreBtn, LinearLayout.LayoutParams(Ui.dp(this@EditorActivity, 40f), Ui.dp(this@EditorActivity, 44f)))
         rootView.addView(header, Ui.matchWrap())
         rootView.addView(Ui.spacer(this, 10f))
 
@@ -154,8 +173,8 @@ class EditorActivity : Activity() {
         actions.addView(Ui.tv(this, " ", 4f))
         actions.addView(Ui.btn(this, "● Gravar mais") { recordMore() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(Ui.tv(this, " ", 4f))
-        actions.addView(Ui.btn(this, if (pinsOn) "👁 Pinos ✓" else "👁 Pinos") { togglePins() },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        pinsBtn = Ui.btn(this, pinLabel()) { togglePins() }
+        actions.addView(pinsBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         rootView.addView(Ui.spacer(this, 10f))
         rootView.addView(actions, Ui.matchWrap())
         rootView.addView(Ui.spacer(this, 6f))
@@ -558,10 +577,26 @@ class EditorActivity : Activity() {
             Overlays.toast(this, "Adicione um passo primeiro")
             return
         }
-        pinsOn = false
-        Overlays.hidePoints()
+        ScriptValidator.validate(script) { repo.get(it) }?.let { msg ->
+            Overlays.toast(this, "Corrija: $msg")
+            return
+        }
+        setPins(false)
         Player.start(this, script)
         moveTaskToBack(true)
+    }
+
+    private fun pinLabel(): String = if (pinsOn) "👁 Pinos ✓" else "👁 Pinos"
+
+    private fun setPins(on: Boolean) {
+        pinsOn = on
+        if (::pinsBtn.isInitialized) pinsBtn.text = pinLabel()
+        if (on) {
+            if (TapService.isConnected) Overlays.showPoints(script)
+            else Overlays.toast(this, "Pinos precisam da acessibilidade ativa")
+        } else {
+            Overlays.hidePoints()
+        }
     }
 
     private fun offsetPath(path: MutableList<Float>, dx: Float, dy: Float) {
@@ -594,13 +629,7 @@ class EditorActivity : Activity() {
         repo.get(id)?.name ?: if (id.isBlank()) "nenhum" else id
 
     private fun togglePins() {
-        pinsOn = !pinsOn
-        if (pinsOn) {
-            if (TapService.isConnected) Overlays.showPoints(script)
-            else Overlays.toast(this, "Pinos precisam da acessibilidade ativa")
-        } else {
-            Overlays.hidePoints()
-        }
+        setPins(!pinsOn)
     }
 
     private fun recordMore() {
@@ -623,11 +652,25 @@ class EditorActivity : Activity() {
     }
 
     private fun addStep() {
-        pushUndo()
-        val items = arrayOf("Toque no centro", "Toque longo no centro", "Deslizar", "Deslizar 2 dedos", "Espera", "Executar script")
+        val items = arrayOf(
+            "Toque no centro", "Toque longo no centro", "Deslizar", "Deslizar 2 dedos",
+            "Espera", "Executar script", "Loop (repetir trecho)"
+        )
         AlertDialog.Builder(this, Ui.dialogTheme())
             .setTitle("Novo passo")
             .setItems(items) { _, which ->
+                if (which == 6) {
+                    pushUndo()
+                    val start = Step(type = StepType.LOOP_START, repeat = 2, delayMs = 0)
+                    val end = Step(type = StepType.LOOP_END, delayMs = 0)
+                    script.steps.add(start)
+                    script.steps.add(end)
+                    repo.save(script)
+                    adapter.notifyDataSetChanged()
+                    updateHeader()
+                    showStepDialog(script.steps.size - 2)
+                    return@setItems
+                }
                 if (which == 5) {
                     pickScript { target ->
                         if (target == null) return@pickScript
@@ -641,6 +684,7 @@ class EditorActivity : Activity() {
                     }
                     return@setItems
                 }
+                pushUndo()
                 val step = Step()
                 step.x = 0.5f
                 step.y = 0.5f
@@ -700,58 +744,72 @@ class EditorActivity : Activity() {
         stepDialog = null
         val step = script.steps[index]
         val ctx = this
+        val isLoop = step.type == StepType.LOOP_START || step.type == StepType.LOOP_END
         val content = Ui.column(ctx).apply {
             setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 6f), Ui.dp(ctx, 16f), Ui.dp(ctx, 4f))
         }
 
-        // tipo
-        val typeRow = Ui.row(ctx)
-        val types = listOf(
-            StepType.TAP to "Toque",
-            StepType.LONG_PRESS to "Longo",
-            StepType.SWIPE to "Deslizar",
-            StepType.WAIT to "Espera",
-            StepType.RUN_SCRIPT to "Script"
-        )
-        types.forEach { (type, label) ->
-            typeRow.addView(chip(label, step.type == type) {
-                pushUndo()
-                if (type == StepType.RUN_SCRIPT) {
-                    if (step.scriptId.isBlank()) {
-                        pickScript { target ->
-                            if (target != null) {
-                                step.scriptId = target.id
-                                step.type = StepType.RUN_SCRIPT
-                                if (step.repeat < 1) step.repeat = 1
-                                repo.save(script)
-                                adapter.notifyItemChanged(index)
-                                showStepDialog(index)
+        if (step.type == StepType.LOOP_END) {
+            content.addView(Ui.tv(ctx,
+                "Fim do loop. O trecho entre “Início do loop” e “Fim do loop” repete as vezes configuradas no início.",
+                13f, Ui.MUTED), Ui.matchWrap())
+            content.addView(Ui.spacer(ctx, 8f))
+        } else if (step.type == StepType.LOOP_START) {
+            content.addView(Ui.tv(ctx,
+                "Início do loop. Os passos até o “Fim do loop” repetem a quantidade abaixo. Passos antes e depois do loop rodam uma vez.",
+                13f, Ui.MUTED), Ui.matchWrap())
+            content.addView(Ui.spacer(ctx, 8f))
+        } else {
+            // tipo
+            val typeRow = Ui.row(ctx)
+            val types = listOf(
+                StepType.TAP to "Toque",
+                StepType.LONG_PRESS to "Longo",
+                StepType.SWIPE to "Deslizar",
+                StepType.WAIT to "Espera",
+                StepType.RUN_SCRIPT to "Script"
+            )
+            types.forEach { (type, label) ->
+                typeRow.addView(chip(label, step.type == type) {
+                    pushUndo()
+                    if (type == StepType.RUN_SCRIPT) {
+                        if (step.scriptId.isBlank()) {
+                            pickScript { target ->
+                                if (target != null) {
+                                    step.scriptId = target.id
+                                    step.type = StepType.RUN_SCRIPT
+                                    if (step.repeat < 1) step.repeat = 1
+                                    repo.save(script)
+                                    adapter.notifyItemChanged(index)
+                                    showStepDialog(index)
+                                }
                             }
+                            return@chip
                         }
-                        return@chip
                     }
-                }
-                step.type = type
-                if (type == StepType.LONG_PRESS && step.holdMs < 400) step.holdMs = 800
-                if (type == StepType.SWIPE && step.durationMs < 80) step.durationMs = 240
-                if (type == StepType.RUN_SCRIPT && step.repeat < 1) step.repeat = 1
-                repo.save(script)
-                adapter.notifyItemChanged(index)
-                showStepDialog(index)
-            })
-            typeRow.addView(Ui.tv(ctx, " ", 4f))
+                    step.type = type
+                    if (type == StepType.LONG_PRESS && step.holdMs < 400) step.holdMs = 800
+                    if (type == StepType.SWIPE && step.durationMs < 80) step.durationMs = 240
+                    if (type == StepType.RUN_SCRIPT && step.repeat < 1) step.repeat = 1
+                    repo.save(script)
+                    adapter.notifyItemChanged(index)
+                    showStepDialog(index)
+                })
+                typeRow.addView(Ui.tv(ctx, " ", 4f))
+            }
+            content.addView(typeRow, Ui.matchWrap())
+            content.addView(Ui.spacer(ctx, 12f))
         }
-        content.addView(typeRow, Ui.matchWrap())
-        content.addView(Ui.spacer(ctx, 12f))
 
         // mapa
-        if (step.type != StepType.WAIT && step.type != StepType.RUN_SCRIPT) {
+        if (!isLoop && step.type != StepType.WAIT && step.type != StepType.RUN_SCRIPT) {
             val map = MiniMapView(ctx).apply {
                 startX = step.x
                 startY = step.y
                 endX = step.x2
                 endY = step.y2
                 hasEnd = step.type == StepType.SWIPE
+                aspect = scriptAspect()
                 onChange = {
                     step.x = startX
                     step.y = startY
@@ -784,11 +842,46 @@ class EditorActivity : Activity() {
             repeatField = numericField("Repetições", step.repeat.toLong())
             content.addView(repeatField, Ui.matchWrap())
             content.addView(Ui.spacer(ctx, 8f))
+        } else if (step.type == StepType.LOOP_START) {
+            content.addView(Ui.tv(ctx, "Repetições do trecho em loop (1 = uma vez)", 12f, Ui.MUTED))
+            repeatField = numericField("Repetições", step.repeat.toLong())
+            content.addView(repeatField, Ui.matchWrap())
+            content.addView(Ui.spacer(ctx, 8f))
         }
 
-        val delayField = numericField("Atraso antes (ms)", step.delayMs)
-        content.addView(Ui.tv(ctx, "Atraso antes (ms)", 12f, Ui.MUTED))
-        content.addView(delayField, Ui.matchWrap())
+        var delayField: EditText? = null
+        if (!isLoop) {
+            delayField = numericField("Atraso antes (ms)", step.delayMs)
+            content.addView(Ui.tv(ctx, "Atraso antes (ms)", 12f, Ui.MUTED))
+            content.addView(delayField, Ui.matchWrap())
+        }
+
+        var xField: EditText? = null
+        var yField: EditText? = null
+        var x2Field: EditText? = null
+        var y2Field: EditText? = null
+        if (!isLoop && step.type != StepType.RUN_SCRIPT && step.type != StepType.WAIT) {
+            content.addView(Ui.spacer(ctx, 8f))
+            val row = Ui.row(ctx)
+            xField = decimalField("X %", step.x * 100f)
+            yField = decimalField("Y %", step.y * 100f)
+            row.addView(xField, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Ui.tv(ctx, " ", 6f))
+            row.addView(yField, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            content.addView(Ui.tv(ctx, "Posição em % da tela (0–100)", 12f, Ui.MUTED))
+            content.addView(row, Ui.matchWrap())
+            if (step.type == StepType.SWIPE) {
+                content.addView(Ui.spacer(ctx, 6f))
+                val row2 = Ui.row(ctx)
+                x2Field = decimalField("X2 %", step.x2 * 100f)
+                y2Field = decimalField("Y2 %", step.y2 * 100f)
+                row2.addView(x2Field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row2.addView(Ui.tv(ctx, " ", 6f))
+                row2.addView(y2Field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                content.addView(Ui.tv(ctx, "Fim do deslize em % da tela", 12f, Ui.MUTED))
+                content.addView(row2, Ui.matchWrap())
+            }
+        }
 
         var durationField: EditText? = null
         if (step.type == StepType.TAP || step.type == StepType.LONG_PRESS) {
@@ -814,7 +907,9 @@ class EditorActivity : Activity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 pushUndo()
-                step.delayMs = delayField.text.toString().toLongOrNull()?.coerceIn(0L, 60000L) ?: step.delayMs
+                delayField?.let { f ->
+                    step.delayMs = f.text.toString().toLongOrNull()?.coerceIn(0L, 60000L) ?: step.delayMs
+                }
                 durationField?.let { f ->
                     val v = f.text.toString().toLongOrNull()
                     if (v != null) {
@@ -824,35 +919,65 @@ class EditorActivity : Activity() {
                 }
                 repeatField?.let { f ->
                     val v = f.text.toString().toIntOrNull()
-                    if (v != null) step.repeat = v.coerceAtLeast(1)
+                    if (v != null) step.repeat = v.coerceIn(1, 100_000)
                 }
+                xField?.let { f ->
+                    f.text.toString().toFloatOrNull()?.let { v -> step.x = (v / 100f).coerceIn(0f, 1f) }
+                }
+                yField?.let { f ->
+                    f.text.toString().toFloatOrNull()?.let { v -> step.y = (v / 100f).coerceIn(0f, 1f) }
+                }
+                x2Field?.let { f ->
+                    f.text.toString().toFloatOrNull()?.let { v -> step.x2 = (v / 100f).coerceIn(0f, 1f) }
+                }
+                y2Field?.let { f ->
+                    f.text.toString().toFloatOrNull()?.let { v -> step.y2 = (v / 100f).coerceIn(0f, 1f) }
+                }
+                syncSwipePath(step)
                 repo.save(script)
-                adapter.notifyItemChanged(index)
+                adapter.notifyDataSetChanged()
                 updateHeader()
                 dialog.dismiss()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val items = arrayOf("Duplicar passo", "Inserir espera depois", "Repetir com deslocamento", "Excluir passo")
+                val items = arrayOf(
+                    "Duplicar passo", "Inserir espera depois", "Criar loop ao redor",
+                    "Repetir com deslocamento", "Excluir passo"
+                )
                 AlertDialog.Builder(ctx, Ui.dialogTheme()).setItems(items) { _, which ->
                     when (which) {
                         0 -> {
+                            pushUndo()
                             script.steps.add(index + 1, step.copyDeep())
                             repo.save(script)
                             adapter.notifyItemInserted(index + 1)
                         }
                         1 -> {
+                            pushUndo()
                             val w = Step(type = StepType.WAIT, delayMs = 1000)
                             script.steps.add(index + 1, w)
                             repo.save(script)
                             adapter.notifyItemInserted(index + 1)
                         }
                         2 -> {
-                            duplicateWithOffset(index)
+                            if (step.type == StepType.LOOP_START || step.type == StepType.LOOP_END) {
+                                Overlays.toast(ctx, "Escolha um passo comum para envolver em loop")
+                            } else {
+                                pushUndo()
+                                script.steps.add(index, Step(type = StepType.LOOP_START, repeat = 2, delayMs = 0))
+                                script.steps.add(index + 2, Step(type = StepType.LOOP_END, delayMs = 0))
+                                repo.save(script)
+                                adapter.notifyDataSetChanged()
+                            }
                         }
                         3 -> {
-                            script.steps.removeAt(index)
+                            duplicateWithOffset(index)
+                        }
+                        4 -> {
+                            pushUndo()
+                            deleteStepAt(index)
                             repo.save(script)
-                            adapter.notifyItemRemoved(index)
+                            adapter.notifyDataSetChanged()
                         }
                     }
                     updateHeader()
@@ -861,6 +986,91 @@ class EditorActivity : Activity() {
             }
         }
         dialog.show()
+    }
+
+    /** Proporção do mini-mapa conforme a tela em que o script foi gravado. */
+    private fun scriptAspect(): Float {
+        val w = if (script.recW > 0) script.recW else resources.displayMetrics.widthPixels
+        val h = if (script.recH > 0) script.recH else resources.displayMetrics.heightPixels
+        val ratio = h.toFloat() / w.coerceAtLeast(1)
+        return ratio.coerceIn(0.4f, 3f)
+    }
+
+    /** Mantém o caminho do swipe coerente com x/y/x2/y2 editados. */
+    private fun syncSwipePath(step: Step) {
+        if (step.type != StepType.SWIPE || step.path.size < 4) return
+        step.path[0] = step.x
+        step.path[1] = step.y
+        step.path[step.path.size - 2] = step.x2
+        step.path[step.path.size - 1] = step.y2
+    }
+
+    private fun findLoopEnd(steps: List<Step>, start: Int): Int {
+        var depth = 0
+        for (j in start + 1 until steps.size) {
+            when (steps[j].type) {
+                StepType.LOOP_START -> depth++
+                StepType.LOOP_END -> {
+                    if (depth == 0) return j
+                    depth--
+                }
+                else -> Unit
+            }
+        }
+        return -1
+    }
+
+    private fun findLoopStart(steps: List<Step>, end: Int): Int {
+        var depth = 0
+        for (j in end - 1 downTo 0) {
+            when (steps[j].type) {
+                StepType.LOOP_END -> depth++
+                StepType.LOOP_START -> {
+                    if (depth == 0) return j
+                    depth--
+                }
+                else -> Unit
+            }
+        }
+        return -1
+    }
+
+    /** Remove o passo; se for início/fim de loop, remove o par correspondente. */
+    private fun deleteStepAt(index: Int) {
+        val step = script.steps.getOrNull(index) ?: return
+        when (step.type) {
+            StepType.LOOP_START -> {
+                val end = findLoopEnd(script.steps, index)
+                if (end > index) {
+                    script.steps.removeAt(end)
+                    script.steps.removeAt(index)
+                } else {
+                    script.steps.removeAt(index)
+                }
+            }
+            StepType.LOOP_END -> {
+                val start = findLoopStart(script.steps, index)
+                if (start >= 0) {
+                    script.steps.removeAt(index)
+                    script.steps.removeAt(start)
+                } else {
+                    script.steps.removeAt(index)
+                }
+            }
+            else -> script.steps.removeAt(index)
+        }
+    }
+
+    private fun decimalField(label: String, value: Float): EditText {
+        val ctx = this
+        return EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(String.format(java.util.Locale.US, "%.1f", value))
+            setTextColor(Ui.FG)
+            hint = label
+            setHintTextColor(Ui.MUTED)
+            setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 8f), Ui.dp(ctx, 10f), Ui.dp(ctx, 8f))
+        }
     }
 
     private inner class StepAdapter : RecyclerView.Adapter<StepAdapter.VH>() {
@@ -901,8 +1111,25 @@ class EditorActivity : Activity() {
             return VH(row, badge, title, sub, handle, more)
         }
 
+        private fun depthAt(pos: Int): Int {
+            var d = 0
+            for (i in 0 until pos) {
+                when (script.steps[i].type) {
+                    StepType.LOOP_START -> d++
+                    StepType.LOOP_END -> d = (d - 1).coerceAtLeast(0)
+                    else -> Unit
+                }
+            }
+            return d
+        }
+
         override fun onBindViewHolder(holder: VH, position: Int) {
             val step = script.steps[position]
+            val ctx = this@EditorActivity
+            var depth = depthAt(position)
+            if (step.type == StepType.LOOP_END) depth = (depth - 1).coerceAtLeast(0)
+            val leftPad = Ui.dp(ctx, 10f + depth * 14f)
+            holder.row.setPadding(leftPad, Ui.dp(ctx, 10f), Ui.dp(ctx, 6f), Ui.dp(ctx, 10f))
             holder.badge.text = "${position + 1}"
             holder.title.text = buildString {
                 append(step.summary())
@@ -910,12 +1137,20 @@ class EditorActivity : Activity() {
                     StepType.SWIPE -> append(" · ${step.durationMs} ms")
                     StepType.WAIT -> append(" · ${step.delayMs} ms")
                     StepType.RUN_SCRIPT -> append(" · ${step.repeat}×")
+                    StepType.LOOP_START -> append(" · ${step.repeat}×")
+                    StepType.LOOP_END -> Unit
                     else -> append(" · segura ${step.holdMs} ms")
                 }
             }
             holder.sub.text = when (step.type) {
                 StepType.WAIT -> "Espera antes do próximo passo"
                 StepType.RUN_SCRIPT -> "executa ${scriptName(step.scriptId)}"
+                StepType.LOOP_START -> {
+                    val end = findLoopEnd(script.steps, position)
+                    if (end > position) "repete os passos ${position + 2} a ${end + 1}"
+                    else "loop sem “Fim do loop"
+                }
+                StepType.LOOP_END -> "fim do trecho em loop"
                 else -> "espera ${step.delayMs} ms · x ${(step.x * 100).toInt()}% y ${(step.y * 100).toInt()}%"
             }
             holder.row.setOnClickListener { showStepDialog(holder.bindingAdapterPosition) }
@@ -927,17 +1162,22 @@ class EditorActivity : Activity() {
                     when (which) {
                         0 -> showStepDialog(i)
                         1 -> {
-                            pushUndo()
-                            script.steps.add(i + 1, script.steps[i].copyDeep())
-                            repo.save(script)
-                            notifyItemInserted(i + 1)
-                            updateHeader()
+                            val step = script.steps.getOrNull(i) ?: return@setItems
+                            if (step.type == StepType.LOOP_START || step.type == StepType.LOOP_END) {
+                                Overlays.toast(ctx, "Duplique os passos dentro do loop, ou crie outro loop")
+                            } else {
+                                pushUndo()
+                                script.steps.add(i + 1, step.copyDeep())
+                                repo.save(script)
+                                adapter.notifyDataSetChanged()
+                                updateHeader()
+                            }
                         }
                         2 -> {
                             pushUndo()
-                            script.steps.removeAt(i)
+                            deleteStepAt(i)
                             repo.save(script)
-                            notifyItemRemoved(i)
+                            adapter.notifyDataSetChanged()
                             updateHeader()
                         }
                     }

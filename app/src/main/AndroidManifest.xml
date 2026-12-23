@@ -36,6 +36,7 @@
         <activity
             android:name=".ui.EditorActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <activity

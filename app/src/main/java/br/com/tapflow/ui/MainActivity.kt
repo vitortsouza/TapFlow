@@ -73,8 +73,19 @@ class MainActivity : Activity() {
             build()
             return
         }
+        if (!validateScript(script)) return
         Player.start(this, script)
         moveTaskToBack(true)
+    }
+
+    private fun validateScript(script: Script): Boolean {
+        val error = br.com.tapflow.core.ScriptValidator.validate(script) { repo.get(it) }
+        if (error != null) {
+            Overlays.toast(this, "Corrija: $error")
+            openEditor(script)
+            return false
+        }
+        return true
     }
 
     private fun importFile() {
@@ -363,6 +374,7 @@ class MainActivity : Activity() {
             build()
             return
         }
+        if (!validateScript(script)) return
         Player.start(this, script)
         moveTaskToBack(true)
     }
