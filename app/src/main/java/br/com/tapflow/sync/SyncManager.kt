@@ -4,9 +4,10 @@ import android.content.Context
 import br.com.tapflow.core.Script
 import br.com.tapflow.data.ScriptRepo
 import br.com.tapflow.data.Settings
-import org.json.JSONArray
+import br.com.tapflow.data.TapLog
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -35,56 +36,42 @@ class SyncManager(private val ctx: Context) {
         get() = settings.syncToken
         set(v) = settings::syncToken.set(v)
 
-    val isConfigured: Boolean get() = serverUrl.isNotBlank() && token != null
+    val isConfigured: Boolean get() = serverUrl.isNotBlank() && !token.isNullOrBlank()
 
-    /**
-     * Faz login e armazena o token.
-     */
-    fun login(email: String, password: String): Result<String> {
-        return try {
-            val body = JSONObject().put("email", email).put("password", password).toString()
-            val resp = post("/auth/login", body, null)
-            val json = JSONObject(resp)
-            val t = json.getString("token")
-            this.email = email
-            this.token = t
-            Result.success(t)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    /** Faz login e armazena o token. */
+    fun login(email: String, password: String): Result<String> = runCatching {
+        val body = JSONObject().put("email", email).put("password", password).toString()
+        val resp = request("POST", "/auth/login", body, null)
+        val t = JSONObject(resp).getString("token")
+        this.email = email.trim().lowercase()
+        this.token = t
+        t
+    }.onFailure { TapLog.e("Sync", "falha no login", it) }
 
-    fun register(email: String, password: String): Result<String> {
-        return try {
-            val body = JSONObject().put("email", email).put("password", password).toString()
-            val resp = post("/auth/register", body, null)
-            val json = JSONObject(resp)
-            val t = json.getString("token")
-            this.email = email
-            this.token = t
-            Result.success(t)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    fun register(email: String, password: String): Result<String> = runCatching {
+        val body = JSONObject().put("email", email).put("password", password).toString()
+        val resp = request("POST", "/auth/register", body, null)
+        val t = JSONObject(resp).getString("token")
+        this.email = email.trim().lowercase()
+        this.token = t
+        t
+    }.onFailure { TapLog.e("Sync", "falha no registro", it) }
 
     /**
      * Push: envia todos os scripts locais para a nuvem.
      * Retorna quantos foram enviados.
      */
     fun pushAll(): Result<Int> {
-        if (!isConfigured) return Result.failure(IllegalStateException("not configured"))
-        return try {
+        if (!isConfigured) return Result.failure(IllegalStateException("Configure servidor e faça login primeiro"))
+        return runCatching {
             val scripts = repo.list()
             var count = 0
             for (s in scripts) {
-                put("/scripts/${s.id}", s.toJson().toString(), token)
+                request("PUT", "/scripts/${s.id}", s.toJson().toString(), token)
                 count++
             }
-            Result.success(count)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+            count
+        }.onFailure { TapLog.e("Sync", "falha no push", it) }
     }
 
     /**
@@ -94,38 +81,28 @@ class SyncManager(private val ctx: Context) {
      * Retorna quantos foram atualizados/criados.
      */
     fun pullAll(): Result<Int> {
-        if (!isConfigured) return Result.failure(IllegalStateException("not configured"))
-        return try {
-            val resp = get("/scripts", token)
-            val json = JSONObject(resp)
-            val arr = json.getJSONArray("scripts")
+        if (!isConfigured) return Result.failure(IllegalStateException("Configure servidor e faça login primeiro"))
+        return runCatching {
+            val resp = request("GET", "/scripts", null, token)
+            val arr = JSONObject(resp).getJSONArray("scripts")
             var count = 0
             for (i in 0 until arr.length()) {
-                val item = arr.getJSONObject(i)
-                val id = item.getString("id")
-                val data = item.getJSONObject("data")
-                val remoteUpdated = item.getLong("updatedAt")
-                val remoteScript = Script.fromJson(data)
-                remoteScript.id = id
-                remoteScript.updatedAt = remoteUpdated
-
-                val local = repo.get(id)
-                if (local == null || remoteUpdated > local.updatedAt) {
-                    repo.save(remoteScript)
+                val remote = parseRemote(arr.getJSONObject(i)) ?: continue
+                val local = repo.get(remote.id)
+                if (local == null || remote.updatedAt > local.updatedAt) {
+                    repo.save(remote)
                     count++
                 }
             }
-            Result.success(count)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+            count
+        }.onFailure { TapLog.e("Sync", "falha no pull", it) }
     }
 
     /**
      * Sync completo: push local → pull remoto (mescla).
      */
     fun sync(): Result<Pair<Int, Int>> {
-        if (!isConfigured) return Result.failure(IllegalStateException("not configured"))
+        if (!isConfigured) return Result.failure(IllegalStateException("Configure servidor e faça login primeiro"))
         val pushResult = pushAll()
         val pullResult = pullAll()
         if (pushResult.isFailure) return Result.failure(pushResult.exceptionOrNull()!!)
@@ -138,54 +115,51 @@ class SyncManager(private val ctx: Context) {
      * Resultado: nuvem = local.
      */
     fun pushReplace(): Result<Pair<Int, Int>> {
-        if (!isConfigured) return Result.failure(IllegalStateException("not configured"))
-        return try {
+        if (!isConfigured) return Result.failure(IllegalStateException("Configure servidor e faça login primeiro"))
+        return runCatching {
             val locals = repo.list()
             val localIds = locals.map { it.id }.toSet()
-            val resp = get("/scripts", token)
+            val resp = request("GET", "/scripts", null, token)
             val arr = JSONObject(resp).getJSONArray("scripts")
             var deleted = 0
             for (i in 0 until arr.length()) {
                 val id = arr.getJSONObject(i).getString("id")
                 if (id !in localIds) {
-                    delete("/scripts/$id", token)
+                    request("DELETE", "/scripts/$id", null, token)
                     deleted++
                 }
             }
-            val pushed = pushAll().getOrNull() ?: 0
-            Result.success(Pair(pushed, deleted))
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+            val pushed = pushAll().getOrElse { throw it }
+            Pair(pushed, deleted)
+        }.onFailure { TapLog.e("Sync", "falha no pushReplace", it) }
     }
 
     /**
      * Baixa todos os scripts da nuvem e substitui a lista local por eles.
-     * Resultado: local = nuvem.
+     * Valida tudo antes de apagar o que está no aparelho; se a gravação local falhar,
+     * restaura os scripts anteriores.
      */
     fun pullReplace(): Result<Int> {
-        if (!isConfigured) return Result.failure(IllegalStateException("not configured"))
-        return try {
-            val resp = get("/scripts", token)
+        if (!isConfigured) return Result.failure(IllegalStateException("Configure servidor e faça login primeiro"))
+        return runCatching {
+            val resp = request("GET", "/scripts", null, token)
             val arr = JSONObject(resp).getJSONArray("scripts")
-            // remove todos os scripts locais
-            repo.list().forEach { repo.delete(it.id) }
-            var count = 0
+            val remote = ArrayList<Script>(arr.length())
             for (i in 0 until arr.length()) {
-                val item = arr.getJSONObject(i)
-                val id = item.getString("id")
-                val data = item.getJSONObject("data")
-                val remoteUpdated = item.getLong("updatedAt")
-                val remoteScript = Script.fromJson(data)
-                remoteScript.id = id
-                remoteScript.updatedAt = remoteUpdated
-                repo.save(remoteScript)
-                count++
+                parseRemote(arr.getJSONObject(i))?.let { remote.add(it) }
             }
-            Result.success(count)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+            val previous = repo.list().map { Script.fromJson(JSONObject(it.toJson().toString())) }
+            try {
+                previous.forEach { repo.delete(it.id) }
+                remote.forEach { repo.save(it) }
+            } catch (e: Exception) {
+                // restaura o estado local anterior para nao perder dados
+                runCatching { repo.invalidateAll() }
+                previous.forEach { runCatching { repo.save(it) } }
+                throw e
+            }
+            remote.size
+        }.onFailure { TapLog.e("Sync", "falha no pullReplace", it) }
     }
 
     fun logout() {
@@ -193,66 +167,86 @@ class SyncManager(private val ctx: Context) {
         email = ""
     }
 
-    // ---- HTTP helpers ----
-
-    private fun baseUrl(): String = serverUrl.trimEnd('/')
-
-    private fun get(path: String, token: String?): String {
-        val conn = URL(baseUrl() + path).openConnection() as HttpURLConnection
-        conn.requestMethod = "GET"
-        conn.connectTimeout = 15000
-        conn.readTimeout = 30000
-        if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
-        conn.setRequestProperty("Accept", "application/json")
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = BufferedReader(InputStreamReader(stream)).readText()
-        if (code !in 200..299) throw Exception("HTTP $code: $text")
-        return text
+    private fun parseRemote(item: JSONObject): Script? {
+        return runCatching {
+            val id = item.getString("id")
+            val data = item.getJSONObject("data")
+            val remoteUpdated = item.getLong("updatedAt")
+            val s = Script.fromJson(data)
+            s.id = id
+            s.updatedAt = remoteUpdated
+            s
+        }.onFailure { TapLog.e("Sync", "script remoto inválido ignorado", it) }.getOrNull()
     }
 
-    private fun post(path: String, body: String, token: String?): String {
-        val conn = URL(baseUrl() + path).openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.connectTimeout = 15000
-        conn.readTimeout = 30000
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json")
-        if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
-        conn.outputStream.write(body.toByteArray(Charsets.UTF_8))
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = BufferedReader(InputStreamReader(stream)).readText()
-        if (code !in 200..299) throw Exception("HTTP $code: $text")
-        return text
+    // ---- HTTP ----
+
+    private fun baseUrl(): String {
+        val url = serverUrl.trim().trimEnd('/')
+        val okScheme = url.startsWith("https://") ||
+            url.startsWith("http://localhost") ||
+            url.startsWith("http://10.0.2.2")
+        if (!okScheme) throw IllegalArgumentException("A URL do servidor precisa começar com https://")
+        return url
     }
 
-    private fun delete(path: String, token: String?): String {
-        val conn = URL(baseUrl() + path).openConnection() as HttpURLConnection
-        conn.requestMethod = "DELETE"
-        conn.connectTimeout = 15000
-        conn.readTimeout = 30000
-        if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = BufferedReader(InputStreamReader(stream)).readText()
-        if (code !in 200..299) throw Exception("HTTP $code: $text")
-        return text
+    /**
+     * Requisição única com retry para falhas transitórias (rede e HTTP 5xx).
+     * Mensagens de erro são curtas e legíveis para a tela de sincronização.
+     */
+    private fun request(method: String, path: String, body: String?, token: String?): String {
+        val maxAttempts = if (method == "POST") 1 else 3
+        var lastError: Exception? = null
+        for (attempt in 1..maxAttempts) {
+            try {
+                return requestOnce(method, path, body, token)
+            } catch (e: HttpStatusException) {
+                if (e.code < 500 || attempt == maxAttempts) throw e
+                lastError = e
+            } catch (e: IOException) {
+                if (attempt == maxAttempts) {
+                    throw IOException("Sem conexão com o servidor. Verifique a internet.", e)
+                }
+                lastError = e
+            }
+            Thread.sleep(500L * attempt)
+        }
+        throw lastError ?: IOException("Falha de rede")
     }
 
-    private fun put(path: String, body: String, token: String?): String {
+    private fun requestOnce(method: String, path: String, body: String?, token: String?): String {
         val conn = URL(baseUrl() + path).openConnection() as HttpURLConnection
-        conn.requestMethod = "PUT"
-        conn.connectTimeout = 15000
-        conn.readTimeout = 30000
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json")
-        if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
-        conn.outputStream.write(body.toByteArray(Charsets.UTF_8))
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = BufferedReader(InputStreamReader(stream)).readText()
-        if (code !in 200..299) throw Exception("HTTP $code: $text")
-        return text
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
+            conn.useCaches = false
+            conn.setRequestProperty("Accept", "application/json")
+            if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = if (stream == null) "" else
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            if (code !in 200..299) {
+                val detail = runCatching { JSONObject(text).optString("error") }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: text.take(160).trim()
+                when (code) {
+                    401 -> throw HttpStatusException(code, "Sessão expirada ou credenciais inválidas. Entre novamente.")
+                    429 -> throw HttpStatusException(code, "Muitas tentativas. Aguarde um minuto e tente de novo.")
+                    in 500..599 -> throw HttpStatusException(code, "Servidor indisponível (HTTP $code). Tente mais tarde.")
+                    else -> throw HttpStatusException(code, detail.ifBlank { "Erro HTTP $code" })
+                }
+            }
+            return text
+        } finally {
+            conn.disconnect()
+        }
     }
+
+    private class HttpStatusException(val code: Int, message: String) : Exception(message)
 }
