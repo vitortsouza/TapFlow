@@ -80,15 +80,17 @@ class RecorderTest {
         assertEquals(0.6f, tap.x, 0.0001f)
         assertEquals(0.7f, tap.y, 0.0001f)
 
-        assertTrue(r.moveStep(1, 0.2f, 0.3f)) // move o início em +0.1 / +0.1
+        // movimentos são limitados para o swipe inteiro caber na tela sem distorcer
+        assertTrue(r.moveStep(1, 0.2f, 0.3f)) // +0.1 em x; +0.2 em y limitado a +0.1
         val swipe = r.snapshot()[1]
         assertEquals(0.2f, swipe.x, 0.0001f)
-        assertEquals(0.3f, swipe.y, 0.0001f)
-        assertEquals(1.0f, swipe.x2, 0.0001f) // 0.9 + 0.1 limitado a 1
+        assertEquals(0.2f, swipe.y, 0.0001f)
+        assertEquals(1.0f, swipe.x2, 0.0001f) // 0.9 + 0.1
+        assertEquals(1.0f, swipe.y2, 0.0001f) // 0.9 + 0.1 (limite)
         assertEquals(0.2f, swipe.path[0], 0.0001f) // 0.1 + 0.1 (x inicial)
-        assertEquals(0.3f, swipe.path[1], 0.0001f) // 0.1 + 0.2 (y inicial)
-        assertEquals(1.0f, swipe.path[2], 0.0001f) // 0.9 + 0.1 limitado a 1 (x final)
-        assertEquals(1.0f, swipe.path[3], 0.0001f) // 0.9 + 0.2 limitado a 1 (y final)
+        assertEquals(0.2f, swipe.path[1], 0.0001f) // 0.1 + 0.1 (y inicial)
+        assertEquals(1.0f, swipe.path[2], 0.0001f) // 0.9 + 0.1 (x final)
+        assertEquals(1.0f, swipe.path[3], 0.0001f) // 0.9 + 0.1 (y final)
         assertFalse(r.moveStep(99, 0.1f, 0.1f))
     }
 
@@ -103,6 +105,22 @@ class RecorderTest {
         assertEquals(1, r.count)
         assertTrue(r.undo())
         assertFalse(r.undo())
+    }
+
+    @Test
+    fun startComPassosIniciaisMantemPrefixoEPermiteRegravar() {
+        val r = newRecorder()
+        val prefixo = br.com.tapflow.core.Step(type = StepType.TAP, x = 0.1f, y = 0.1f, delayMs = 100)
+        r.start(listOf(prefixo))
+        assertEquals(1, r.count)
+        r.tap(800f, 1600f, 40L, 1_500L, 1_540L)
+        val passos = r.snapshot()
+        assertEquals(2, passos.size)
+        assertEquals(0.1f, passos[0].x, 0.0001f)
+        assertEquals(0.8f, passos[1].x, 0.0001f)
+        // alterar o snapshot não muda o prefixo original
+        passos[0].x = 0.9f
+        assertEquals(0.1f, prefixo.x, 0.0001f)
     }
 
     @Test

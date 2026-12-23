@@ -112,6 +112,24 @@ object Overlays {
     }
 
     val isPinEditing: Boolean get() = pinEditing
+    val pinCanUndo: Boolean get() = points?.canUndo == true
+    val pinSelectedCount: Int get() = points?.selectedCount ?: 0
+    val pinMovableCount: Int get() = points?.movableCount ?: 0
+
+    fun pinUndo() {
+        main.post {
+            val ok = points?.undo() == true
+            service?.let { toast(it, if (ok) "Ajuste desfeito" else "Nada para desfazer") }
+        }
+    }
+
+    fun pinSelectAll() {
+        main.post { points?.selectAll() }
+    }
+
+    fun pinClearSelection() {
+        main.post { points?.clearSelection() }
+    }
 
     /**
      * Liga/desliga o ajuste dos pinos durante a execução. Ao ligar, pausa a execução
@@ -134,7 +152,7 @@ object Overlays {
             points?.setVisible(true)
             points?.setEditable(true)
             panel?.bringToFront()
-            service?.let { toast(it, "Arraste os pinos. No painel: Concluir ajuste.") }
+            service?.let { toast(it, "Arraste os pinos. Toque num pino para selecionar vários.") }
         }
     }
 
@@ -162,7 +180,11 @@ object Overlays {
 
     // ----- gravação -----
 
-    fun startRecording(onSaved: (br.com.tapflow.core.Script) -> Unit) {
+    fun startRecording(
+        onSaved: (br.com.tapflow.core.Script) -> Unit,
+        baseScript: Script? = null,
+        keepSteps: List<br.com.tapflow.core.Step> = emptyList()
+    ) {
         val svc = service ?: return
         main.post {
             record?.finish()
@@ -175,7 +197,9 @@ object Overlays {
                     if (Settings(svc).panelEnabled) showPanel()
                     onSaved(script)
                 },
-                captureTouches = !Settings(svc).eventRecording
+                captureTouches = !Settings(svc).eventRecording,
+                baseScript = baseScript,
+                keepSteps = keepSteps
             )
             record?.show()
         }

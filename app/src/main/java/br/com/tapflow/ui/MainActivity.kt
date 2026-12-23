@@ -313,6 +313,15 @@ class MainActivity : Activity() {
             build()
         })
         card.addView(row)
+        if (st.paused) {
+            card.addView(Ui.spacer(this, 8f))
+            card.addView(Ui.btn(this,
+                if (Overlays.isPinEditing) "✓ Concluir ajuste de pinos" else "✥ Ajustar pinos"
+            ) {
+                Overlays.setPinEditMode(!Overlays.isPinEditing)
+                build()
+            })
+        }
         return card
     }
 
@@ -362,12 +371,12 @@ class MainActivity : Activity() {
             build()
             return
         }
-        Overlays.startRecording { script ->
+        Overlays.startRecording(onSaved = { script ->
             runOnUiThread {
                 build()
                 Overlays.toast(this, "Salvo: ${script.name}")
             }
-        }
+        })
         Overlays.toast(this, "Abra o app que quer automatizar…")
         moveTaskToBack(true)
     }

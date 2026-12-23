@@ -209,9 +209,9 @@ class PanelOverlay(private val ctx: Context) {
             Overlays.toast(ctx, "Ative a acessibilidade do TapFlow")
             return
         }
-        Overlays.startRecording { script ->
+        Overlays.startRecording(onSaved = { script ->
             Overlays.toast(ctx, "Gravação salva: ${script.steps.size} passos")
-        }
+        })
     }
 
     private var menu: FrameLayout? = null
@@ -244,6 +244,25 @@ class PanelOverlay(private val ctx: Context) {
                     Overlays.setPinEditMode(!Overlays.isPinEditing)
                 }
             )
+            if (Overlays.isPinEditing) {
+                val sel = Overlays.pinSelectedCount
+                if (sel < Overlays.pinMovableCount) {
+                    items.add("Selecionar todos os pinos" to {
+                        hideMenu()
+                        Overlays.pinSelectAll()
+                    })
+                }
+                if (sel > 0) {
+                    items.add("Limpar seleção ($sel)" to {
+                        hideMenu()
+                        Overlays.pinClearSelection()
+                    })
+                }
+                items.add("↶ Desfazer ajuste" to {
+                    hideMenu()
+                    Overlays.pinUndo()
+                })
+            }
         }
         items.add(repeatLabel() to { cycleRepeat(); hideMenu(); showMenu() })
         items.add(
@@ -272,8 +291,16 @@ class PanelOverlay(private val ctx: Context) {
             ))
         }
 
+        // com muitos itens (modo de ajuste de pinos) o menu rola em vez de passar da tela
+        val maxMenuH = (screenH() - (p.y + dp(52)) - dp(16)).coerceAtLeast(dp(160))
+        val scroll = object : android.widget.ScrollView(ctx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(widthMeasureSpec,
+                    MeasureSpec.makeMeasureSpec(maxMenuH, MeasureSpec.AT_MOST))
+            }
+        }.apply { addView(col) }
         val container = FrameLayout(ctx).apply {
-            addView(col, FrameLayout.LayoutParams(
+            addView(scroll, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT
             ))
             setOnTouchListener { _, e ->

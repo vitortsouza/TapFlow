@@ -657,7 +657,7 @@ class EditorActivity : Activity() {
             Overlays.toast(this, "Ative a acessibilidade primeiro")
             return
         }
-        Overlays.startRecording { rec ->
+        Overlays.startRecording(onSaved = { rec ->
             runOnUiThread {
                 pushUndo()
                 script.steps.addAll(rec.steps)
@@ -666,7 +666,43 @@ class EditorActivity : Activity() {
                 updateHeader()
                 Overlays.toast(this, "${rec.steps.size} passos adicionados")
             }
+        })
+        Overlays.toast(this, "Abra o app e toque…")
+        moveTaskToBack(true)
+    }
+
+    /**
+     * Regrava o script a partir do passo [index]: mantém os passos anteriores e
+     * substitui este e os seguintes pelo que for gravado agora.
+     */
+    private fun recordFrom(index: Int) {
+        if (!TapService.isConnected) {
+            Overlays.toast(this, "Ative a acessibilidade primeiro")
+            return
         }
+        val step = script.steps.getOrNull(index) ?: return
+        if (step.type == StepType.LOOP_START || step.type == StepType.LOOP_END) {
+            Overlays.toast(this, "Escolha um passo comum para regravar daqui")
+            return
+        }
+        val id = script.id
+        val base = script.copyDeep()
+        val keep = script.steps.take(index).map { it.copyDeep() }
+        pushUndo()
+        Overlays.startRecording(
+            onSaved = { saved ->
+                runOnUiThread {
+                    if (saved.id == id) {
+                        repo.get(id)?.let { fresh -> script = fresh }
+                        adapter.notifyDataSetChanged()
+                        updateHeader()
+                        Overlays.toast(this, "Regravado a partir do passo ${index + 1} · ${saved.steps.size} passos")
+                    }
+                }
+            },
+            baseScript = base,
+            keepSteps = keep
+        )
         Overlays.toast(this, "Abra o app e toque…")
         moveTaskToBack(true)
     }
@@ -876,6 +912,36 @@ class EditorActivity : Activity() {
             content.addView(delayField, Ui.matchWrap())
         }
 
+        // espera inteligente: aguarda um texto ou ID aparecer antes do gesto
+        var waitTextField: EditText? = null
+        var waitIdBox: android.widget.CheckBox? = null
+        var waitTimeoutField: EditText? = null
+        if (step.type == StepType.TAP || step.type == StepType.LONG_PRESS || step.type == StepType.SWIPE) {
+            content.addView(Ui.spacer(ctx, 8f))
+            content.addView(Ui.tv(ctx,
+                "Espera inteligente (opcional): aguarda o texto/ID aparecer antes de agir. Deixe vazio para desligar.",
+                12f, Ui.MUTED), Ui.matchWrap())
+            content.addView(Ui.spacer(ctx, 4f))
+            waitTextField = EditText(ctx).apply {
+                setText(step.waitText)
+                hint = "texto do botão ou ID da view"
+                setTextColor(Ui.FG)
+                setHintTextColor(Ui.MUTED)
+                setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 8f), Ui.dp(ctx, 10f), Ui.dp(ctx, 8f))
+            }
+            content.addView(waitTextField, Ui.matchWrap())
+            waitIdBox = android.widget.CheckBox(ctx).apply {
+                text = "É um ID de view (com.app:id/botao)"
+                isChecked = step.waitKind == "viewId"
+                setTextColor(Ui.FG)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            }
+            content.addView(waitIdBox, Ui.matchWrap())
+            waitTimeoutField = numericField("Tempo máximo (ms)", step.waitTimeoutMs.takeIf { it > 0L } ?: 5000L)
+            content.addView(Ui.tv(ctx, "Tempo máximo de espera (ms) · 100–60000", 12f, Ui.MUTED))
+            content.addView(waitTimeoutField, Ui.matchWrap())
+        }
+
         var xField: EditText? = null
         var yField: EditText? = null
         var x2Field: EditText? = null
@@ -918,7 +984,7 @@ class EditorActivity : Activity() {
 
         val dialog = AlertDialog.Builder(ctx, Ui.dialogTheme())
             .setTitle("Passo ${index + 1} · ${step.summary()}")
-            .setView(content)
+            .setView(android.widget.ScrollView(ctx).apply { addView(content) })
             .setPositiveButton("Salvar", null)
             .setNegativeButton("Cancelar", null)
             .setNeutralButton("Mais", null)
@@ -929,6 +995,14 @@ class EditorActivity : Activity() {
                 pushUndo()
                 delayField?.let { f ->
                     step.delayMs = f.text.toString().toLongOrNull()?.coerceIn(0L, 60000L) ?: step.delayMs
+                }
+                waitTextField?.let { f ->
+                    val value = f.text.toString().trim()
+                    step.waitText = value
+                    step.waitKind = if (waitIdBox?.isChecked == true) "viewId" else "text"
+                    step.waitTimeoutMs = if (value.isEmpty()) 0L else {
+                        (waitTimeoutField?.text?.toString()?.toLongOrNull() ?: 5000L).coerceIn(100L, 60000L)
+                    }
                 }
                 durationField?.let { f ->
                     val v = f.text.toString().toLongOrNull()
@@ -962,7 +1036,7 @@ class EditorActivity : Activity() {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val items = arrayOf(
                     "Duplicar passo", "Inserir espera depois", "Criar loop ao redor",
-                    "Repetir com deslocamento", "Excluir passo"
+                    "Repetir com deslocamento", "Regravar a partir deste passo", "Excluir passo"
                 )
                 AlertDialog.Builder(ctx, Ui.dialogTheme()).setItems(items) { _, which ->
                     when (which) {
@@ -994,6 +1068,14 @@ class EditorActivity : Activity() {
                             duplicateWithOffset(index)
                         }
                         4 -> {
+                            if (step.type == StepType.LOOP_START || step.type == StepType.LOOP_END) {
+                                Overlays.toast(ctx, "Escolha um passo comum para regravar daqui")
+                            } else {
+                                dialog.dismiss()
+                                recordFrom(index)
+                            }
+                        }
+                        5 -> {
                             pushUndo()
                             deleteStepAt(index)
                             saveScript()
@@ -1177,13 +1259,20 @@ class EditorActivity : Activity() {
                     else "loop sem “Fim do loop"
                 }
                 StepType.LOOP_END -> "fim do trecho em loop"
-                else -> "espera ${step.delayMs} ms · x ${(step.x * 100).toInt()}% y ${(step.y * 100).toInt()}%"
+                else -> buildString {
+                    append("espera ${step.delayMs} ms · x ${(step.x * 100).toInt()}% y ${(step.y * 100).toInt()}%")
+                    if (step.waitText.isNotBlank() && step.waitTimeoutMs > 0L) {
+                        append(" · aguarda ")
+                        append(if (step.waitKind == "viewId") "ID" else "texto")
+                        append(" “${step.waitText}” (${step.waitTimeoutMs} ms)")
+                    }
+                }
             }
             holder.row.setOnClickListener { showStepDialog(holder.bindingAdapterPosition) }
             holder.more.setOnClickListener {
                 val i = holder.bindingAdapterPosition
                 if (i == RecyclerView.NO_POSITION) return@setOnClickListener
-                val items = arrayOf("Editar", "Duplicar", "Excluir")
+                val items = arrayOf("Editar", "Duplicar", "Excluir", "Regravar daqui")
                 AlertDialog.Builder(this@EditorActivity, Ui.dialogTheme()).setItems(items) { _, which ->
                     when (which) {
                         0 -> showStepDialog(i)
@@ -1206,6 +1295,7 @@ class EditorActivity : Activity() {
                             adapter.notifyDataSetChanged()
                             updateHeader()
                         }
+                        3 -> recordFrom(i)
                     }
                 }.show()
             }

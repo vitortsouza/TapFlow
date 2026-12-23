@@ -1,6 +1,6 @@
 # TapFlow — documentação de continuidade
 
-> Última atualização: 23/12/2026 · versão **1.4.2 (12)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual + painel X para execução, barra de gravação móvel/desfazer, aninhamento de scripts.
+> Última atualização: 23/12/2026 · versão **1.4.3 (13)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual + painel X para execução, barra de gravação móvel/desfazer, aninhamento de scripts.
 
 Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) consiga retomar o projeto sem reler o histórico da conversa.
 
@@ -138,6 +138,16 @@ Pendências assumidas (não aplicadas): textos ainda hardcoded em pt-BR (sem `st
 - **Saída:** continuar (`resume`), parar (`stop`), iniciar outro script ou desligar o serviço encerram o modo de edição; os pinos voltam a ficar ocultos se essa era a preferência.
 - **Worker:** busca de usuário por e-mail com `COLLATE NOCASE` (contas antigas com maiúsculas continuam logando após normalização do e-mail no cliente).
 - **Testes:** 27 testes unitários (`StepMoverTest` com 3 casos novos).
+
+## Versão 1.4.3 — sugestões aplicadas
+
+- **Mover vários pinos:** `PointOverlay` permite tocar pinos para selecionar/desselecionar (anel azul); arrastar um pino selecionado move todos os selecionados com `StepMover.applyDrag` (limita o conjunto à tela, preserva o tamanho do swipe). Menu do painel: *Selecionar todos os pinos* e *Limpar seleção*.
+- **Desfazer ajuste de pinos:** cada arrasto concluído guarda um snapshot dos passos antes do movimento (até 30); *↶ Desfazer ajuste* no menu do painel restaura e salva. A pilha zera quando o script muda ou a execução termina.
+- **Espera inteligente:** `Step` ganhou `waitKind` (`text`/`viewId`), `waitText` e `waitTimeoutMs` (JSON opcional, compatível com scripts antigos). `Player.waitForUi` consulta `rootInActiveWindow` a cada 120 ms antes de toque/toque longo/swipe; a pausa congela o tempo; ao expirar, registra log, avisa e executa o passo. Editável no diálogo do passo (que agora tem rolagem).
+- **Regravar a partir de um passo:** `Recorder.start(initial)` mantém o prefixo; `RecordOverlay` recebe `baseScript` e `keepSteps` e, ao parar, substitui do passo escolhido em diante e salva no mesmo script (não salva se nada novo for gravado). Entrada no menu ⋮ do passo e em *Mais* → *Regravar a partir deste passo*; *Desfazer* restaura.
+- **Menu do painel:** agora rola quando ha muitos itens (não passa do rodape da tela).
+- **Testes:** 31 testes (`StepMoverTest` +2 de grupo, `ModelsTest` +1 de espera inteligente, `RecorderTest` +1 de prefixo). Ajustado o teste de `moveStep` para o novo limite em conjunto.
+- **Versão:** 1.4.3 (13).
 
 ## Sincronização online (novo em 1.2.0)
 

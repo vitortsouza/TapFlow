@@ -57,7 +57,11 @@ class RecordOverlay(
     private val svc: TapService,
     private val onSaved: (Script) -> Unit,
     /** true = overlay captura o gesto e reenvia; false = grava pelos eventos de acessibilidade. */
-    private val captureTouches: Boolean = true
+    private val captureTouches: Boolean = true,
+    /** Script existente a atualizar ("Regravar a partir de um passo"); null = gravação nova. */
+    private val baseScript: Script? = null,
+    /** Passos do script existente que ficam antes do trecho regravado. */
+    private val keepSteps: List<br.com.tapflow.core.Step> = emptyList()
 ) {
 
     private val ctx: Context = svc
@@ -182,6 +186,28 @@ class RecordOverlay(
             Overlays.toast(svc, "Nada gravado")
             return
         }
+        if (baseScript != null) {
+            if (steps.size <= keepSteps.size) {
+                DraftStore.clear(svc)
+                Overlays.toast(svc, "Nada novo gravado")
+                return
+            }
+            baseScript.steps.clear()
+            baseScript.steps.addAll(steps)
+            if (baseScript.targetPackage.isBlank() && foregroundPkg.isNotBlank()) {
+                baseScript.targetPackage = foregroundPkg
+            }
+            baseScript.recW = svc.screenW
+            baseScript.recH = svc.screenH
+            if (!ScriptRepo(svc).save(baseScript)) {
+                Overlays.toast(svc, "Falha ao salvar a gravação. Rascunho mantido.")
+                return
+            }
+            DraftStore.clear(svc)
+            onSaved(baseScript)
+            Overlays.toast(svc, "${steps.size - keepSteps.size} passos regravados · total ${steps.size}")
+            return
+        }
         val stamp = SimpleDateFormat("dd/MM HH:mm", Locale.forLanguageTag("pt-BR")).format(Date())
         val script = Script(
             name = "Gravação $stamp",
@@ -270,7 +296,7 @@ class RecordOverlay(
     private fun startCapture() {
         if (finished) return
         if (!startedOnce) {
-            recorder.start()
+            recorder.start(keepSteps)
             startedOnce = true
         } else {
             recorder.markBreak()

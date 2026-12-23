@@ -64,6 +64,20 @@ class ModelsTest {
     }
 
     @Test
+    fun esperaInteligenteFazRoundTrip() {
+        val s = Step(type = StepType.TAP, x = 0.3f, y = 0.4f,
+            waitKind = "viewId", waitText = "com.app:id/botao", waitTimeoutMs = 4500L)
+        val json = JSONObject(s.toJson().toString())
+        val back = Step.fromJson(json)
+        assertEquals("viewId", back.waitKind)
+        assertEquals("com.app:id/botao", back.waitText)
+        assertEquals(4500L, back.waitTimeoutMs)
+        val off = Step.fromJson(JSONObject(Step().toJson().toString()))
+        assertEquals("", off.waitText)
+        assertEquals(0L, off.waitTimeoutMs)
+    }
+
+    @Test
     fun defaultsDoModelo() {
         val s = Script()
         assertEquals(1, s.repeat)

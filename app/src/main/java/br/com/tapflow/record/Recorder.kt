@@ -37,8 +37,13 @@ class Recorder(
 
     val count: Int get() = steps.size
 
-    fun start() {
+    /**
+     * Inicia a gravação. [initial] são passos já existentes mantidos no começo
+     * (usado em "Regravar a partir de um passo"); novos toques entram depois deles.
+     */
+    fun start(initial: List<Step> = emptyList()) {
         steps.clear()
+        steps.addAll(initial.map { it.copyDeep() })
         lastEnd = clock()
         started = true
         lastTapX = Float.NaN

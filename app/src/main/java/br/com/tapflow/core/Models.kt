@@ -25,7 +25,13 @@ data class Step(
     /** Id do script a executar quando type == RUN_SCRIPT. */
     var scriptId: String = "",
     /** Quantas vezes repetir o script aninhado (1 = uma vez). */
-    var repeat: Int = 1
+    var repeat: Int = 1,
+    /** Espera inteligente: tipo do alvo ("text" ou "viewId"). Vazio em waitText = desligada. */
+    var waitKind: String = "text",
+    /** Texto ou ID que precisa aparecer antes do gesto. */
+    var waitText: String = "",
+    /** Tempo máximo da espera inteligente em ms (0 = desligada). */
+    var waitTimeoutMs: Long = 0L
 ) {
     val isSwipe: Boolean get() = type == StepType.SWIPE
 
@@ -65,6 +71,11 @@ data class Step(
         }
         put("scriptId", scriptId)
         put("repeat", repeat)
+        if (waitText.isNotEmpty() && waitTimeoutMs > 0L) {
+            put("waitKind", waitKind)
+            put("waitText", waitText)
+            put("waitTimeoutMs", waitTimeoutMs)
+        }
     }
 
     companion object {
@@ -87,6 +98,9 @@ data class Step(
             }
             step.scriptId = o.optString("scriptId", "")
             step.repeat = o.optInt("repeat", 1).coerceAtLeast(1)
+            step.waitKind = if (o.optString("waitKind", "text") == "viewId") "viewId" else "text"
+            step.waitText = o.optString("waitText", "")
+            step.waitTimeoutMs = o.optLong("waitTimeoutMs", 0L).coerceIn(0L, 60000L)
             return step
         }
     }
@@ -155,6 +169,9 @@ data class Script(
         val one = steps.sumOf { it.totalMs() }
         return one + delayMs
     }
+
+    /** Cópia profunda via JSON (mesmo caminho usado pelo repositório). */
+    fun copyDeep(): Script = Script.fromJson(toJson())
 
     fun summaryLine(): String {
         val secs = estimatedMs() / 1000.0

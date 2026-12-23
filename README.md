@@ -5,7 +5,7 @@
 App Android (sem root, offline) que **grava** toques e gestos em qualquer app, **edita** os passos e **reproduz** com o mesmo timing.
 
 - **Pacote:** `br.com.tapflow`
-- **Versão:** 1.4.2 (12)
+- **Versão:** 1.4.3 (13)
 - **minSdk 26 · targetSdk 35 · compileSdk 35**
 - **Kotlin + Android Views (programáticas)**, sem Compose, sem Room, sem rede
 - **APK:** `app/build/outputs/apk/debug/app-debug.apk`
@@ -45,6 +45,9 @@ Instalar no aparelho: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - **Loops**: envolver passos em Início/Fim do loop (N repetições) e chamar **subscripts** com repetição; validação de loops e ciclos antes de rodar.
 - **Pinos durante a gravação**: ver/ocultar na barra; na pausa, o botão *Ajustar* permite arrastar os pinos para corrigir a posição. Rascunho da gravação é recuperável se o serviço cair.
 - **Ajustar pinos durante a execução**: pause o script (ou toque em *Ajustar* na notificação / *Ajustar pinos* no menu do painel). Os pinos ficam arrastáveis; ao soltar, a nova posição é salva no script e vale ao continuar. Toque em *Concluir ajuste* no painel ou continue/ pare a execução para sair.
+- **Mover vários pinos juntos**: no ajuste, toque nos pinos para selecionar (anel azul) ou use *Selecionar todos os pinos* no menu do painel; arrastar um selecionado move o grupo. *↶ Desfazer ajuste* reverte o último arrasto (até 30).
+- **Espera inteligente por passo**: em toque, toque longo ou deslize, configure um texto ou ID de view que deve aparecer antes de agir, com tempo máximo (100–60000 ms). Se expirar, o passo segue e um aviso aparece.
+- **Regravar a partir de um passo**: no menu ⋮ do passo ou em *Mais* no editor, escolha *Regravar daqui*. Os passos anteriores ficam e este e os seguintes são substituídos pelo que for gravado; *Desfazer* restaura o script original.
 - Reproduzir com loop, intervalo, velocidade, variação humana e "parar após N".
 - **Sincronização automática opcional** ao abrir o app (1× por dia), com contagem de scripts pendentes de envio.
 - **Pré-visualizar pinos**: percorre os pinos do script sem tocar na tela (menu ⋮ na tela inicial ou no editor).

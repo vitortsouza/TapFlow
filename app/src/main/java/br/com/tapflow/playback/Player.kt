@@ -342,6 +342,17 @@ object Player {
             waitWhilePaused()
             if (!_state.value.running) return false
 
+            // espera inteligente: aguarda texto/ID aparecer antes do gesto
+            if (step.type == StepType.TAP || step.type == StepType.LONG_PRESS ||
+                step.type == StepType.SWIPE
+            ) {
+                if (!waitForUi(svc, step)) {
+                    if (!_state.value.running) return false
+                    TapLog.d("Player", "espera inteligente expirou: ${step.waitKind} '${step.waitText}'")
+                    Overlays.toast(appCtx ?: svc, "Espera “${step.waitText}” expirou (${step.waitTimeoutMs} ms)")
+                }
+            }
+
             when (step.type) {
                 StepType.WAIT -> Unit
                 StepType.RUN_SCRIPT -> {
@@ -383,6 +394,41 @@ object Player {
         }
         return true
     }
+
+    /**
+     * Espera o texto/ID configurado no passo aparecer na tela ativa, até waitTimeoutMs.
+     * Pausa congela a contagem; pare encerra na hora. Sem espera configurada devolve true.
+     */
+    private suspend fun waitForUi(svc: TapService, step: Step): Boolean {
+        val value = step.waitText.trim()
+        val timeout = step.waitTimeoutMs
+        if (value.isEmpty() || timeout <= 0L) return true
+        val limit = timeout.coerceIn(100L, 60000L)
+        var elapsed = 0L
+        while (_state.value.running) {
+            if (_state.value.paused) {
+                delay(100)
+                continue
+            }
+            if (uiContains(svc, step.waitKind, value)) return true
+            if (elapsed >= limit) return false
+            delay(POLL_MS)
+            elapsed += POLL_MS
+        }
+        return false
+    }
+
+    private fun uiContains(svc: TapService, kind: String, value: String): Boolean = runCatching {
+        val root = svc.rootInActiveWindow ?: return@runCatching false
+        val found = if (kind == "viewId") {
+            root.findAccessibilityNodeInfosByViewId(value)
+        } else {
+            root.findAccessibilityNodeInfosByText(value)
+        }
+        val hit = !found.isNullOrEmpty()
+        found?.forEach { runCatching { it.recycle() } }
+        hit
+    }.getOrDefault(false)
 
     private fun findLoopEnd(steps: List<Step>, start: Int): Int {
         var depth = 0
@@ -548,6 +594,9 @@ object Player {
 
     /** Folga extra antes de considerar um gesto perdido. */
     private const val GESTURE_TIMEOUT_MS = 2000L
+
+    /** Intervalo entre verificações da espera inteligente. */
+    private const val POLL_MS = 120L
 
     /** Profundidade máxima de subscripts aninhados. */
     private const val MAX_DEPTH = 5
