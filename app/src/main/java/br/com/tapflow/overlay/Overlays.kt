@@ -40,11 +40,11 @@ object Overlays {
     }
 
     fun detach() {
-        panel?.hide()
+        panel?.dispose()
         panel = null
         points?.hide()
         points = null
-        // serviço caiu no meio da gravação: descarta em vez de salvar pela metade
+        // serviço caiu no meio da gravação: mantém o rascunho para recuperar depois
         record?.cancel()
         record = null
         service = null
@@ -113,6 +113,7 @@ object Overlays {
         main.post {
             record?.finish()
             record = null
+            hidePoints()
             if (panelShown) hidePanel()
             record = RecordOverlay(
                 svc,
@@ -134,6 +135,11 @@ object Overlays {
     }
 
     val isRecording: Boolean get() = record != null
+
+    /** Mostra/oculta os pinos durante a gravação em andamento. */
+    fun setRecordingPinsVisible(visible: Boolean) {
+        main.post { record?.setPinsVisible(visible) }
+    }
 
     // ----- utilidades -----
 

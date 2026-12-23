@@ -13,6 +13,11 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("showPoints", true)
         set(v) = p.edit().putBoolean("showPoints", v).apply()
 
+    /** Mostrar os pinos dos passos também durante a gravação. */
+    var showPointsRecording: Boolean
+        get() = p.getBoolean("showPointsRecording", true)
+        set(v) = p.edit().putBoolean("showPointsRecording", v).apply()
+
     var pointOpacity: Int
         get() = p.getInt("pointOpacity", 70)
         set(v) = p.edit().putInt("pointOpacity", v.coerceIn(20, 100)).apply()
@@ -89,4 +94,14 @@ class Settings(ctx: Context) {
     var syncEnabled: Boolean
         get() = p.getBoolean("syncEnabled", false)
         set(v) = p.edit().putBoolean("syncEnabled", v).apply()
+
+    /** Sincroniza automaticamente ao abrir o app, no máximo uma vez por dia. */
+    var autoSyncDaily: Boolean
+        get() = p.getBoolean("autoSyncDaily", true)
+        set(v) = p.edit().putBoolean("autoSyncDaily", v).apply()
+
+    /** Dia (yyyy-MM-dd) da última sincronização automática concluída. */
+    var lastAutoSyncDay: String
+        get() = p.getString("lastAutoSyncDay", "") ?: ""
+        set(v) = p.edit().putString("lastAutoSyncDay", v).apply()
 }

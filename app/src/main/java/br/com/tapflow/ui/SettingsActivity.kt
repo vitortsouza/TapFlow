@@ -116,6 +116,11 @@ class SettingsActivity : Activity() {
         pinCard.addView(slider("Opacidade dos pinos", "${settings.pointOpacity}%", 20, 100, settings.pointOpacity - 20) { v ->
             settings.pointOpacity = v
         })
+        pinCard.addView(Ui.spacer(this, 6f))
+        pinCard.addView(checkBox("Mostrar pinos durante a gravação", settings.showPointsRecording) { on ->
+            settings.showPointsRecording = on
+            Overlays.setRecordingPinsVisible(on)
+        })
         root.addView(pinCard, Ui.matchWrap())
         root.addView(Ui.spacer(this, 12f))
 

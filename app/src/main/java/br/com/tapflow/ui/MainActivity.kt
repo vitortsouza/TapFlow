@@ -14,10 +14,19 @@ import android.widget.ScrollView
 import br.com.tapflow.access.TapService
 import br.com.tapflow.core.Script
 import br.com.tapflow.core.Step
+import br.com.tapflow.data.DraftStore
 import br.com.tapflow.data.ScriptRepo
 import br.com.tapflow.data.Settings
+import br.com.tapflow.data.TapLog
 import br.com.tapflow.overlay.Overlays
 import br.com.tapflow.playback.Player
+import br.com.tapflow.sync.SyncManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Tela inicial: gravar, listar scripts e rodar. */
 class MainActivity : Activity() {
@@ -41,6 +50,7 @@ class MainActivity : Activity() {
         br.com.tapflow.data.Shortcuts.publish(this, repo.list())
         // o painel volta quando o app vem para o primeiro plano, mas respeita quem o fechou
         if (TapService.isConnected && Settings(this).panelEnabled) Overlays.showPanel()
+        maybeAutoSync()
         if (intent?.getStringExtra("action") == "record") {
             intent.removeExtra("action")
             root.post { startRecording() }
@@ -134,6 +144,13 @@ class MainActivity : Activity() {
         if (!TapService.isConnected) root.addView(permissionCard())
         if (!TapService.isConnected) root.addView(Ui.spacer(this, 12f))
 
+        if (!Overlays.isRecording) {
+            DraftStore.load(this)?.let { draft ->
+                root.addView(draftCard(draft))
+                root.addView(Ui.spacer(this, 12f))
+            }
+        }
+
         root.addView(recordButton())
         root.addView(Ui.spacer(this, 10f))
 
@@ -184,6 +201,57 @@ class MainActivity : Activity() {
             })
         }
         return card
+    }
+
+    private fun draftCard(draft: Script): LinearLayout {
+        val card = Ui.card(
+            this,
+            Ui.tv(this, "Gravação não finalizada", 15f, Ui.ACCENT, true),
+            Ui.spacer(this, 4f),
+            Ui.tv(this, "${draft.steps.size} passo(s) gravado(s) antes de o serviço parar.", 13f, Ui.MUTED)
+        )
+        card.addView(Ui.spacer(this, 10f))
+        val row = Ui.row(this)
+        row.addView(Ui.btn(this, "Recuperar", primary = true) {
+            val stamp = SimpleDateFormat("dd/MM HH:mm", Locale.forLanguageTag("pt-BR")).format(Date())
+            draft.name = "Gravação recuperada $stamp"
+            draft.updatedAt = System.currentTimeMillis()
+            repo.save(draft)
+            DraftStore.clear(this)
+            startActivity(Intent(this, EditorActivity::class.java).putExtra(EditorActivity.EXTRA_ID, draft.id))
+            build()
+        })
+        row.addView(Ui.btn(this, "Descartar", danger = true) {
+            DraftStore.clear(this)
+            build()
+        })
+        card.addView(row)
+        return card
+    }
+
+    /** Sincronização automática: no máximo uma vez por dia, ao abrir o app. */
+    private fun maybeAutoSync() {
+        val settings = Settings(this)
+        if (!settings.autoSyncDaily) return
+        val sync = SyncManager(this)
+        if (!sync.isConfigured) return
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (settings.lastAutoSyncDay == today) return
+        settings.lastAutoSyncDay = today
+        val app = applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            val result = sync.sync()
+            result.onSuccess { (pushed, pulled) ->
+                TapLog.i("Sync", "sync automático: $pushed enviados, $pulled recebidos")
+                if (pushed > 0 || pulled > 0) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (!isFinishing && !isDestroyed) build()
+                    }
+                }
+            }.onFailure { e ->
+                TapLog.e("Sync", "sync automático falhou: ${e.message}", e)
+            }
+        }
     }
 
     private fun recordButton(): LinearLayout {

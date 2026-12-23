@@ -16,7 +16,9 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import br.com.tapflow.access.TapService
 import br.com.tapflow.core.Script
+import br.com.tapflow.data.DraftStore
 import br.com.tapflow.data.ScriptRepo
+import br.com.tapflow.data.Settings
 import br.com.tapflow.data.TapLog
 import br.com.tapflow.record.Recorder
 import br.com.tapflow.ui.AppPicker
@@ -41,6 +43,13 @@ import kotlin.math.hypot
  * de uma espera maior, até [RELAY_MAX_ATTEMPTS] tentativas. Quando a camada já está
  * `NOT_TOUCHABLE`, não há eco e o gesto seguiu para o app.
  *
+ * Pinos: um overlay próprio ([RecordingPinsOverlay]) desenha os passos já gravados.
+ * Ele é NOT_TOUCHABLE durante a captura; na pausa, o botão "Ajustar" libera o arrasto
+ * dos pinos para corrigir a posição de um passo.
+ *
+ * Rascunho: a cada passo novo o estado é salvo em [DraftStore]. Se o processo cair,
+ * o app oferece recuperar a gravação na próxima abertura.
+ *
  * Cada gesto tem exatamente um callback de conclusão (callback do sistema ou watchdog),
  * garantido pelo token, então a fila nunca trava.
  */
@@ -64,15 +73,22 @@ class RecordOverlay(
 
     private var capture: CaptureView? = null
     private var captureLp: WindowManager.LayoutParams? = null
+    private var pins: RecordingPinsOverlay? = null
     private var bar: BarView? = null
     private var barLp: WindowManager.LayoutParams? = null
     private var finished = false
     private var paused = false
     private var capturing = false
+    private var recordingActive = false
     private var startedOnce = false
     private var busy = false
     private val pending = ArrayDeque<RecJob>()
     private var relayToken = 0
+
+    /** Pinos visíveis agora (persistido em Settings.showPointsRecording). */
+    private var pinsVisible = true
+    /** Modo de arrastar pinos (só na pausa). */
+    private var editPins = false
 
     /** Origem do gesto que está sendo reenviado (para reconhecer o eco). */
     private var relayX = 0f
@@ -89,6 +105,9 @@ class RecordOverlay(
     fun show() {
         TapLog.init(svc)
         if (bar != null) return
+
+        pinsVisible = Settings(svc).showPointsRecording
+        editPins = false
 
         if (captureTouches) {
             val c = CaptureView()
@@ -110,17 +129,25 @@ class RecordOverlay(
             captureLp = cp
         }
 
+        // pinos ficam abaixo da barra (adicionados antes) para a barra sempre receber toque
+        pins = RecordingPinsOverlay(svc, recorder) { saveDraft() }.also {
+            it.show(pinsVisible)
+            it.setEditable(false)
+        }
+
         val b = BarView()
-        val barW = dp(380f)
+        val sw = svc.resources.displayMetrics.widthPixels
+        val barW = minOf(dp(400f), (sw - dp(8f)).coerceAtLeast(dp(240f)))
+        val barH = dp(84f)
         val bp = WindowManager.LayoutParams(
-            barW, dp(54f),
+            barW, barH,
             Overlays.overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (svc.resources.displayMetrics.widthPixels - barW) / 2
-            y = dp(60f)
+            x = (sw - barW) / 2
+            y = dp(48f)
         }
         if (!runCatching { wm.addView(b, bp) }.isSuccess) {
             release()
@@ -143,6 +170,7 @@ class RecordOverlay(
         if (finished) return
         finished = true
         capturing = false
+        recordingActive = false
         pending.clear()
         main.removeCallbacksAndMessages(null)
         RecordBridge.clear(this)
@@ -150,6 +178,7 @@ class RecordOverlay(
         val steps = recorder.snapshot()
         TapLog.i("Record", "gravação finalizada · ${steps.size} passos")
         if (steps.isEmpty()) {
+            DraftStore.clear(svc)
             Overlays.toast(svc, "Nada gravado")
             return
         }
@@ -165,6 +194,7 @@ class RecordOverlay(
             TapLog.i("Record", "app alvo vinculado: $foregroundPkg")
         }
         ScriptRepo(svc).save(script)
+        DraftStore.clear(svc)
         onSaved(script)
         Overlays.toast(
             svc,
@@ -178,11 +208,12 @@ class RecordOverlay(
         if (finished) return
         finished = true
         capturing = false
+        recordingActive = false
         pending.clear()
         main.removeCallbacksAndMessages(null)
         RecordBridge.clear(this)
         release()
-        TapLog.i("Record", "gravação cancelada sem salvar")
+        TapLog.i("Record", "gravação cancelada; rascunho mantido se houver passos")
     }
 
     /**
@@ -210,18 +241,19 @@ class RecordOverlay(
         val hold = if (long) 600L else 40L
         val at = event.eventTime
         recorder.tap(rect.centerX().toFloat(), rect.centerY().toFloat(), hold, at, at + hold)
-        bar?.render(BarState(true, recorder.count, "●", "Gravando (eventos)", false))
+        onStepsChanged()
+        renderBar()
         TapLog.d("Record", "toque por evento em ${rect.centerX()},${rect.centerY()}")
     }
 
     private fun countdown() {
         var n = 3
-        bar?.render(BarState(false, 0, "$n", "Abra o app que quer automatizar…", false))
+        bar?.render(BarState(false, 0, "$n", "Abra o app que quer automatizar…", false, pinsVisible, false))
         val tick = object : Runnable {
             override fun run() {
                 n--
                 if (n > 0) {
-                    bar?.render(BarState(false, 0, "$n", "Abra o app que quer automatizar…", false))
+                    bar?.render(BarState(false, 0, "$n", "Abra o app que quer automatizar…", false, pinsVisible, false))
                     main.postDelayed(this, 600)
                 } else {
                     startCapture()
@@ -240,11 +272,25 @@ class RecordOverlay(
             recorder.markBreak()
         }
         paused = false
+        editPins = false
+        recordingActive = true
         capturing = true
+        pins?.setEditable(false)
         setTouchable(true)
         processQueue()
-        bar?.render(BarState(true, recorder.count, "●", "Gravando", false))
+        renderBar()
+        pins?.refresh()
         TapLog.i("Record", "captura iniciada")
+    }
+
+    private fun renderBar() {
+        if (!recordingActive || bar == null) return
+        val label = when {
+            editPins -> "Ajuste os pinos"
+            paused -> "Pausado · toque livre"
+            else -> "Gravando"
+        }
+        bar?.render(BarState(true, recorder.count, "●", label, paused, pinsVisible, editPins))
     }
 
     private fun togglePause() {
@@ -253,24 +299,81 @@ class RecordOverlay(
             return
         }
         paused = !paused
+        editPins = false
+        pins?.setEditable(false)
         if (paused) {
             capturing = false
             recorder.markBreak()
             pending.clear()
             setTouchable(false)
-            bar?.render(BarState(true, recorder.count, "| |", "Pausado · toque livre", true))
             TapLog.i("Record", "gravação pausada em ${recorder.count} passos")
         } else {
             recorder.markBreak()
             capturing = true
             setTouchable(true)
             processQueue()
-            bar?.render(BarState(true, recorder.count, "●", "Gravando", false))
             TapLog.i("Record", "gravação retomada")
         }
+        renderBar()
+    }
+
+    /** Liga/desliga o arrasto dos pinos. Só vale com a gravação pausada. */
+    private fun setEditPins(on: Boolean) {
+        if (!paused) {
+            Overlays.toast(svc, "Pause a gravação para ajustar os pinos")
+            return
+        }
+        if (on && !pinsVisible) {
+            pinsVisible = true
+            Settings(svc).showPointsRecording = true
+            pins?.setVisible(true)
+        }
+        editPins = on
+        pins?.setEditable(on)
+        renderBar()
+    }
+
+    /** Chamado pela tela de Ajustes: aplica a visibilidade dos pinos na gravação atual. */
+    fun setPinsVisible(visible: Boolean) {
+        if (pinsVisible == visible) return
+        togglePinsVisible()
+    }
+
+    private fun togglePinsVisible() {
+        pinsVisible = !pinsVisible
+        Settings(svc).showPointsRecording = pinsVisible
+        if (!pinsVisible && editPins) {
+            editPins = false
+            pins?.setEditable(false)
+        }
+        pins?.setVisible(pinsVisible)
+        pins?.refresh()
+        renderBar()
+        TapLog.d("Record", "pinos na gravação: ${if (pinsVisible) "visíveis" else "ocultos"}")
+    }
+
+    private fun onStepsChanged() {
+        pins?.refresh()
+        saveDraft()
+    }
+
+    private fun saveDraft() {
+        if (!startedOnce) return
+        val steps = recorder.snapshot()
+        if (steps.isEmpty()) return
+        val draft = Script(
+            name = "Gravação não finalizada",
+            recW = svc.screenW,
+            recH = svc.screenH
+        )
+        draft.steps.addAll(steps)
+        if (foregroundPkg.isNotBlank()) draft.targetPackage = foregroundPkg
+        DraftStore.save(svc, draft)
     }
 
     private fun release() {
+        pins?.hide()
+        pins = null
         capture?.let { runCatching { wm.removeViewImmediate(it) } }
         bar?.let { runCatching { wm.removeViewImmediate(it) } }
         capture = null
@@ -304,7 +407,8 @@ class RecordOverlay(
 
     private fun undoLast() {
         if (recorder.undo()) {
-            bar?.render(BarState(true, recorder.count, "●", if (paused) "Pausado" else "Gravando", paused))
+            onStepsChanged()
+            renderBar()
             Overlays.toast(svc, "Último passo desfeito")
         } else {
             Overlays.toast(svc, "Nada para desfazer")
@@ -475,8 +579,9 @@ class RecordOverlay(
                         recorder.tap(downX, downY, hold, downAt, downAt + hold)
                         pending.addLast(RecJob.Tap(downX, downY, dur))
                     }
+                    onStepsChanged()
                     processQueue()
-                    bar?.render(BarState(true, recorder.count, "●", "Gravando", false))
+                    renderBar()
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> return true
@@ -492,7 +597,9 @@ class RecordOverlay(
         val count: Int,
         val badge: String,
         val label: String,
-        val paused: Boolean
+        val paused: Boolean,
+        val pinsVisible: Boolean = true,
+        val editPins: Boolean = false
     )
 
     @SuppressLint("ViewConstructor")
@@ -504,25 +611,31 @@ class RecordOverlay(
         private var dragging = false
         private fun dpf(v: Float): Float = v * density
 
+        private val pad = dpf(8f)
+        private val gap = dpf(4f)
+        private val btnH = dpf(30f)
+        private val btnTop = dpf(46f)
+
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF01A1014.toInt() }
         private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = dpf(1f); color = 0x44FF6B6B
         }
         private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF5C5C.toInt() }
         private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFEDEDF2.toInt(); textSize = dpf(13f); isAntiAlias = true
+            color = 0xFFEDEDF2.toInt(); textSize = dpf(13f)
         }
         private val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFB9B9C4.toInt(); textSize = dpf(10.5f)
+            color = 0xFFB9B9C4.toInt(); textSize = dpf(11f)
         }
         private val stopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF5C5C.toInt() }
+        private val activeBtn = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5BD1A6.toInt() }
         private val holdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF26262E.toInt() }
         private val btnText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF101014.toInt(); textSize = dpf(12f)
+            color = 0xFF101014.toInt(); textSize = dpf(11f); textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
         }
         private val holdText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFEDEDF2.toInt(); textSize = dpf(12f)
+            color = 0xFFEDEDF2.toInt(); textSize = dpf(11f); textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
         }
 
@@ -531,47 +644,69 @@ class RecordOverlay(
             invalidate()
         }
 
-        private val stopW get() = dpf(56f)
-        private val pauseW get() = dpf(84f)
-        private val undoW get() = dpf(92f)
-        private val stopLeft get() = width - dpf(10f) - stopW
-        private val pauseLeft get() = stopLeft - dpf(8f) - pauseW
-        private val undoLeft get() = pauseLeft - dpf(8f) - undoW
+        private fun buttons(): List<Pair<String, String>> {
+            val list = ArrayList<Pair<String, String>>(5)
+            list.add("undo" to "Desfazer")
+            list.add("pins" to if (state.pinsVisible) "Pinos ✓" else "Pinos")
+            if (state.paused) {
+                list.add("edit" to if (state.editPins) "Soltar" else "Ajustar")
+                list.add("pause" to "Continuar")
+            } else {
+                list.add("pause" to "Pausar")
+            }
+            list.add("stop" to "Parar")
+            return list
+        }
+
+        private fun buttonRects(): List<Pair<RectF, String>> {
+            val list = buttons()
+            val w = width.toFloat()
+            if (w <= 0f) return emptyList()
+            val bw = (w - pad * 2 - gap * (list.size - 1)) / list.size
+            val out = ArrayList<Pair<RectF, String>>(list.size)
+            var x = pad
+            list.forEach { (key, _) ->
+                out.add(RectF(x, btnTop, x + bw, btnTop + btnH) to key)
+                x += bw + gap
+            }
+            return out
+        }
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
-            val r = h / 2f
+            val r = dpf(18f)
             canvas.drawRoundRect(RectF(0f, 0f, w, h), r, r, bg)
             canvas.drawRoundRect(RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), r, r, border)
 
-            val cy = h / 2f
-            if (state.active) canvas.drawCircle(dpf(18f), cy, dpf(5f), dot)
+            val row1Y = dpf(24f)
+            if (state.active) canvas.drawCircle(dpf(18f), row1Y, dpf(5f), dot)
             canvas.drawText(
                 if (state.active) "${state.count}" else state.badge,
-                dpf(30f), cy + dpf(4.5f),
-                text.apply { textSize = if (state.active) dpf(13f) else dpf(15f) }
+                dpf(30f), row1Y + dpf(4.5f),
+                text.apply { textSize = if (state.active) dpf(13f) else dpf(14f) }
             )
-            canvas.drawText(state.label, dpf(48f), cy + dpf(4f), sub)
+            canvas.save()
+            canvas.clipRect(dpf(52f), 0f, w - pad, dpf(40f))
+            canvas.drawText(state.label, dpf(52f), row1Y + dpf(4f), sub)
+            canvas.restore()
 
-            val uh = dpf(32f)
-            val uTop = cy - uh / 2f
-            canvas.drawRoundRect(RectF(undoLeft, uTop, undoLeft + undoW, uTop + uh), dpf(16f), dpf(16f), holdPaint)
-            val uw = holdText.measureText("Desfazer")
-            canvas.drawText("Desfazer", undoLeft + (undoW - uw) / 2f, cy + dpf(4f), holdText)
-
-            val ph = dpf(32f)
-            val pTop = cy - ph / 2f
-            canvas.drawRoundRect(RectF(pauseLeft, pTop, pauseLeft + pauseW, pTop + ph), dpf(16f), dpf(16f), holdPaint)
-            val pauseLabel = if (state.paused) "Continuar" else "Pausar"
-            val pw = holdText.measureText(pauseLabel)
-            canvas.drawText(pauseLabel, pauseLeft + (pauseW - pw) / 2f, cy + dpf(4f), holdText)
-
-            val sh = dpf(32f)
-            val sTop = cy - sh / 2f
-            canvas.drawRoundRect(RectF(stopLeft, sTop, stopLeft + stopW, sTop + sh), dpf(16f), dpf(16f), stopPaint)
-            val sw = btnText.measureText("Parar")
-            canvas.drawText("Parar", stopLeft + (stopW - sw) / 2f, cy + dpf(4f), btnText)
+            val rects = buttonRects()
+            val labels = buttons()
+            rects.forEachIndexed { i, (rect, key) ->
+                val paint = when (key) {
+                    "stop" -> stopPaint
+                    "edit" -> if (state.editPins) activeBtn else holdPaint
+                    "pins" -> if (state.pinsVisible) activeBtn else holdPaint
+                    else -> holdPaint
+                }
+                canvas.drawRoundRect(rect, dpf(15f), dpf(15f), paint)
+                val textPaint = if (key == "stop" || ((key == "edit" && state.editPins) ||
+                        (key == "pins" && state.pinsVisible))) btnText else holdText
+                val label = labels[i].second
+                val ty = rect.centerY() + dpf(4f)
+                canvas.drawText(label, rect.centerX(), ty, textPaint)
+            }
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -600,18 +735,16 @@ class RecordOverlay(
                         dragging = false
                         return true
                     }
-                    if (event.x >= stopLeft) {
-                        TapLog.i("Record", "parar pela barra")
-                        finish()
-                        return true
-                    }
-                    if (event.x >= pauseLeft && event.x < pauseLeft + pauseW) {
-                        togglePause()
-                        return true
-                    }
-                    if (event.x >= undoLeft && event.x < undoLeft + undoW) {
-                        undoLast()
-                        return true
+                    val hit = buttonRects().firstOrNull { it.first.contains(event.x, event.y) }?.second
+                    when (hit) {
+                        "undo" -> undoLast()
+                        "pins" -> togglePinsVisible()
+                        "edit" -> setEditPins(!editPins)
+                        "pause" -> togglePause()
+                        "stop" -> {
+                            TapLog.i("Record", "parar pela barra")
+                            finish()
+                        }
                     }
                     return true
                 }

@@ -30,11 +30,12 @@ object Triggers {
 
     fun onEvent(event: AccessibilityEvent?) {
         val svc = service ?: return
-        val scripts = repo?.list()?.filter { it.trigger?.type.orEmpty() !in listOf("", "none") } ?: return
-        if (scripts.isEmpty()) return
         if (Player.isRunning()) return
+        // rate-limit primeiro: eventos de conteudo chegam dezenas por segundo
         val now = System.currentTimeMillis()
         if (now - lastScan < 400) return
+        val scripts = repo?.list()?.filter { it.trigger?.type.orEmpty() !in listOf("", "none") } ?: return
+        if (scripts.isEmpty()) return
         lastScan = now
 
         val pkg = event?.packageName?.toString().orEmpty()

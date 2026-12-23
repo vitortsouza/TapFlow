@@ -13,6 +13,8 @@ import br.com.tapflow.overlay.Overlays
 import br.com.tapflow.sync.SyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,6 +27,7 @@ class SyncActivity : Activity() {
     private lateinit var urlInput: EditText
     private lateinit var emailInput: EditText
     private lateinit var passInput: EditText
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,6 +115,14 @@ class SyncActivity : Activity() {
             doRegister()
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         accCard.addView(btnRow, Ui.matchWrap())
+        accCard.addView(Ui.spacer(this, 6f))
+        accCard.addView(android.widget.CheckBox(this).apply {
+            text = "Sincronizar automaticamente ao abrir o app (1× por dia)"
+            isChecked = settings.autoSyncDaily
+            setTextColor(Ui.FG)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            setOnCheckedChangeListener { _, on -> settings.autoSyncDaily = on }
+        })
         root.addView(accCard, Ui.matchWrap())
         root.addView(Ui.spacer(this, 12f))
 
@@ -147,6 +158,11 @@ class SyncActivity : Activity() {
         root.addView(Ui.tv(this, "TapFlow Sync · offline-first, conflitos resolvidos por updatedAt.", 12f, Ui.MUTED))
     }
 
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
     private fun syncStatusText(): String {
         val email = settings.syncEmail
         val configured = sync.isConfigured
@@ -167,12 +183,13 @@ class SyncActivity : Activity() {
             return
         }
         status.text = "Entrando..."
-        CoroutineScope(Dispatchers.Main).launch {
+        scope.launch {
             val result = withContext(Dispatchers.IO) { sync.login(email, pass) }
             result.onSuccess {
                 settings.syncEmail = email
                 settings.syncToken = sync.token
                 sync.email = email
+                passInput.setText("")
                 status.text = "Conectado como $email"
                 Overlays.toast(this@SyncActivity, "Login OK")
             }.onFailure {
@@ -190,12 +207,13 @@ class SyncActivity : Activity() {
             return
         }
         status.text = "Criando conta..."
-        CoroutineScope(Dispatchers.Main).launch {
+        scope.launch {
             val result = withContext(Dispatchers.IO) { sync.register(email, pass) }
             result.onSuccess {
                 settings.syncEmail = email
                 settings.syncToken = sync.token
                 sync.email = email
+                passInput.setText("")
                 status.text = "Conta criada: $email"
                 Overlays.toast(this@SyncActivity, "Conta criada")
             }.onFailure {
@@ -211,7 +229,7 @@ class SyncActivity : Activity() {
             return
         }
         status.text = "Sincronizando..."
-        CoroutineScope(Dispatchers.Main).launch {
+        scope.launch {
             val result = withContext(Dispatchers.IO) { sync.sync() }
             result.onSuccess { (pushed, pulled) ->
                 status.text = "Sync OK: $pushed enviados, $pulled recebidos"
@@ -229,7 +247,7 @@ class SyncActivity : Activity() {
             return
         }
         status.text = "Enviando (substituindo nuvem)..."
-        CoroutineScope(Dispatchers.Main).launch {
+        scope.launch {
             val result = withContext(Dispatchers.IO) { sync.pushReplace() }
             result.onSuccess { (pushed, deleted) ->
                 status.text = "Envio OK: $pushed enviados, $deleted removidos na nuvem"
@@ -251,7 +269,7 @@ class SyncActivity : Activity() {
             .setMessage("Isso substitui todos os scripts locais pelos salvos na nuvem.")
             .setPositiveButton("Restaurar") { _, _ ->
                 status.text = "Baixando (substituindo local)..."
-                CoroutineScope(Dispatchers.Main).launch {
+                scope.launch {
                     val result = withContext(Dispatchers.IO) { sync.pullReplace() }
                     result.onSuccess { pulled ->
                         status.text = "Restauração OK: $pulled recebidos"
