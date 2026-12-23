@@ -25,6 +25,7 @@ object Overlays {
     private var panel: PanelOverlay? = null
     private var points: PointOverlay? = null
     private var record: RecordOverlay? = null
+    private var pinEditing = false
     private val main = Handler(Looper.getMainLooper())
 
     val isAttached: Boolean get() = service != null
@@ -44,6 +45,7 @@ object Overlays {
         panel = null
         points?.hide()
         points = null
+        pinEditing = false
         // serviço caiu no meio da gravação: mantém o rascunho para recuperar depois
         record?.cancel()
         record = null
@@ -86,15 +88,67 @@ object Overlays {
         val svc = service ?: return
         val settings = Settings(svc)
         main.post {
-            if (points == null) points = PointOverlay(svc)
+            if (points == null) {
+                points = PointOverlay(svc) { edited ->
+                    // salva a posição corrigida; o Player usa o mesmo objeto do script
+                    if (!br.com.tapflow.data.ScriptRepo(svc).save(edited)) {
+                        toast(svc, "Falha ao salvar a posição do pino")
+                    } else {
+                        br.com.tapflow.data.TapLog.d("Pins", "posição salva para ${edited.id}")
+                    }
+                }
+            }
             points?.bind(script, settings.pointOpacity, settings.showPoints)
         }
     }
 
     fun hidePoints() {
+        pinEditing = false
         main.post {
+            points?.setEditable(false)
             points?.hide()
             points = null
+        }
+    }
+
+    val isPinEditing: Boolean get() = pinEditing
+
+    /**
+     * Liga/desliga o ajuste dos pinos durante a execução. Ao ligar, pausa a execução
+     * se necessário, mostra os pinos, torna-os arrastáveis e traz o painel para frente
+     * (para o botão "Concluir ajuste" continuar acessível).
+     */
+    fun setPinEditMode(on: Boolean) {
+        if (!on) {
+            endPinEdit()
+            return
+        }
+        val st = Player.state.value
+        if (!st.running) {
+            service?.let { toast(it, "Execute um script e pause para ajustar os pinos") }
+            return
+        }
+        if (!st.paused) Player.pause()
+        main.post {
+            pinEditing = true
+            points?.setVisible(true)
+            points?.setEditable(true)
+            panel?.bringToFront()
+            service?.let { toast(it, "Arraste os pinos. No painel: Concluir ajuste.") }
+        }
+    }
+
+    /** Sai do modo de ajuste de pinos (chamado ao continuar, parar ou trocar de execução). */
+    fun endPinEdit() {
+        val wasEditing = pinEditing
+        pinEditing = false
+        main.post {
+            points?.setEditable(false)
+            if (wasEditing) {
+                val show = Player.state.value.pointsVisible &&
+                    (service?.let { Settings(it).showPoints } ?: true)
+                points?.setVisible(show)
+            }
         }
     }
 
@@ -205,6 +259,7 @@ object Overlays {
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(action(android.R.drawable.ic_media_pause, br.com.tapflow.receiver.ControlReceiver.ACTION_PAUSE, "Pausar"))
+            .addAction(action(android.R.drawable.ic_menu_edit, br.com.tapflow.receiver.ControlReceiver.ACTION_EDIT_PINS, "Ajustar"))
             .addAction(action(android.R.drawable.ic_menu_view, br.com.tapflow.receiver.ControlReceiver.ACTION_POINTS, "Cliques"))
             .addAction(action(android.R.drawable.ic_menu_close_clear_cancel, br.com.tapflow.receiver.ControlReceiver.ACTION_STOP, "Parar"))
             .build()

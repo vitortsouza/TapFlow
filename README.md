@@ -5,7 +5,7 @@
 App Android (sem root, offline) que **grava** toques e gestos em qualquer app, **edita** os passos e **reproduz** com o mesmo timing.
 
 - **Pacote:** `br.com.tapflow`
-- **Versão:** 1.4.1 (11)
+- **Versão:** 1.4.2 (12)
 - **minSdk 26 · targetSdk 35 · compileSdk 35**
 - **Kotlin + Android Views (programáticas)**, sem Compose, sem Room, sem rede
 - **APK:** `app/build/outputs/apk/debug/app-debug.apk`
@@ -44,6 +44,7 @@ Instalar no aparelho: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - Editar passos: reordenar, mudar atraso/duração/posição (mini-mapa ou X/Y em %), inserir, duplicar, excluir, **desfazer/refazer** (20 níveis), repetir com deslocamento.
 - **Loops**: envolver passos em Início/Fim do loop (N repetições) e chamar **subscripts** com repetição; validação de loops e ciclos antes de rodar.
 - **Pinos durante a gravação**: ver/ocultar na barra; na pausa, o botão *Ajustar* permite arrastar os pinos para corrigir a posição. Rascunho da gravação é recuperável se o serviço cair.
+- **Ajustar pinos durante a execução**: pause o script (ou toque em *Ajustar* na notificação / *Ajustar pinos* no menu do painel). Os pinos ficam arrastáveis; ao soltar, a nova posição é salva no script e vale ao continuar. Toque em *Concluir ajuste* no painel ou continue/ pare a execução para sair.
 - Reproduzir com loop, intervalo, velocidade, variação humana e "parar após N".
 - **Sincronização automática opcional** ao abrir o app (1× por dia), com contagem de scripts pendentes de envio.
 - **Pré-visualizar pinos**: percorre os pinos do script sem tocar na tela (menu ⋮ na tela inicial ou no editor).

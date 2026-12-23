@@ -18,6 +18,7 @@ class ControlReceiver : BroadcastReceiver() {
                 if (Player.state.value.paused) Player.resume() else Player.pause()
             }
             ACTION_POINTS -> Player.togglePoints()
+            ACTION_EDIT_PINS -> Overlays.setPinEditMode(!Overlays.isPinEditing)
             ACTION_OPEN -> Overlays.openApp()
             ACTION_RUN_SCHEDULED -> {
                 val id = intent.getStringExtra("scriptId") ?: return
@@ -36,6 +37,7 @@ class ControlReceiver : BroadcastReceiver() {
         const val ACTION_STOP = "br.com.tapflow.STOP"
         const val ACTION_PAUSE = "br.com.tapflow.PAUSE"
         const val ACTION_POINTS = "br.com.tapflow.POINTS"
+        const val ACTION_EDIT_PINS = "br.com.tapflow.EDIT_PINS"
         const val ACTION_OPEN = "br.com.tapflow.OPEN"
         const val ACTION_RUN_SCHEDULED = "br.com.tapflow.RUN_SCHEDULED"
     }

@@ -1,6 +1,6 @@
 # TapFlow — documentação de continuidade
 
-> Última atualização: 23/12/2026 · versão **1.4.1 (11)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual + painel X para execução, barra de gravação móvel/desfazer, aninhamento de scripts.
+> Última atualização: 23/12/2026 · versão **1.4.2 (12)** · M1–M5 concluídas + revisão técnica completa + sincronização online (backend Cloudflare + cliente Android) + reordenação manual + painel X para execução, barra de gravação móvel/desfazer, aninhamento de scripts.
 
 Este documento existe para que qualquer pessoa (ou você mesmo, meses depois) consiga retomar o projeto sem reler o histórico da conversa.
 
@@ -128,6 +128,16 @@ Concluído: M1–M5 + revisão técnica completa (bugs críticos, segurança, da
 - **Testes:** 24 testes unitários (ScriptValidator 11, Models 5 com JSON v2→v3, Recorder 8 com relógio injetado).
 
 Pendências assumidas (não aplicadas): textos ainda hardcoded em pt-BR (sem `strings.xml` completo), sem tema claro, sem ETag/versão nos conflitos de sync, sem upload automático de backup `.zip` separado do sync, `buildToolsVersion` 34.0.0 (SDK local só tem 33/34). FLAG_SECURE não é detectável por API pública.
+
+## Versão 1.4.2 — ajustar pinos durante a execução
+
+- **Entrada:** com um script rodando, o menu (segurar a pílula) mostra *Ajustar pinos*; a notificação também tem a ação *Ajustar*. Se a execução não estiver pausada, ela é pausada automaticamente. O item vira *Concluir ajuste de pinos* durante a edição.
+- **Edição:** `PointOverlay` entra em modo tocável; os pinos de toque/toque longo/swipe ganham anel laranja e dica na tela. Arrastar move o pino (no swipe, move o caminho inteiro e mantém o tamanho do gesto) via `StepMover` (usado também pelo `Recorder`).
+- **Persistência:** ao soltar, `Overlays.showPoints` salva o script pelo `ScriptRepo` (marca pendência de sync). O `Player` executa o mesmo objeto, então os passos seguintes já usam a posição nova ao continuar.
+- **Painel na frente:** `PanelOverlay.bringToFront` readiciona a pílula acima dos pinos para o botão de concluir ficar acessível.
+- **Saída:** continuar (`resume`), parar (`stop`), iniciar outro script ou desligar o serviço encerram o modo de edição; os pinos voltam a ficar ocultos se essa era a preferência.
+- **Worker:** busca de usuário por e-mail com `COLLATE NOCASE` (contas antigas com maiúsculas continuam logando após normalização do e-mail no cliente).
+- **Testes:** 27 testes unitários (`StepMoverTest` com 3 casos novos).
 
 ## Sincronização online (novo em 1.2.0)
 

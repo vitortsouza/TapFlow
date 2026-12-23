@@ -2,6 +2,7 @@ package br.com.tapflow.record
 
 import android.os.SystemClock
 import br.com.tapflow.core.Step
+import br.com.tapflow.core.StepMover
 import br.com.tapflow.core.StepType
 import br.com.tapflow.data.TapLog
 import kotlin.math.hypot
@@ -56,39 +57,12 @@ class Recorder(
     /** Move um passo gravado (coordenadas normalizadas). Usado no ajuste de pinos. */
     fun moveStep(index: Int, nx: Float, ny: Float): Boolean {
         val step = steps.getOrNull(index) ?: return false
-        val x = nx.coerceIn(0f, 1f)
-        val y = ny.coerceIn(0f, 1f)
-        when (step.type) {
-            StepType.TAP, StepType.LONG_PRESS -> {
-                step.x = x
-                step.y = y
-            }
-            StepType.SWIPE -> {
-                val dx = x - step.x
-                val dy = y - step.y
-                step.x = x
-                step.y = y
-                step.x2 = (step.x2 + dx).coerceIn(0f, 1f)
-                step.y2 = (step.y2 + dy).coerceIn(0f, 1f)
-                translatePath(step.path, dx, dy)
-                translatePath(step.path2, dx, dy)
-            }
-            else -> return false
-        }
+        if (!StepMover.moveAnchor(step, nx, ny)) return false
         // toque movido não é eco do anterior
         lastTapX = Float.NaN
         lastTapY = Float.NaN
         lastTapUpAt = 0L
         return true
-    }
-
-    private fun translatePath(path: MutableList<Float>, dx: Float, dy: Float) {
-        var i = 0
-        while (i + 1 < path.size) {
-            path[i] = (path[i] + dx).coerceIn(0f, 1f)
-            path[i + 1] = (path[i + 1] + dy).coerceIn(0f, 1f)
-            i += 2
-        }
     }
 
     fun tap(px: Float, py: Float, holdMs: Long, downAt: Long, upAt: Long) {

@@ -119,6 +119,7 @@ object Player {
             Overlays.toast(ctx, "Script sem passos")
             return
         }
+        Overlays.endPinEdit()
         previewId++
         previewJob?.cancel()
         previewJob = null
@@ -201,6 +202,7 @@ object Player {
 
     fun resume() {
         if (!_state.value.running) return
+        Overlays.endPinEdit()
         _state.value = _state.value.copy(paused = false)
         Overlays.refreshPanel()
     }
@@ -254,6 +256,7 @@ object Player {
     }
 
     fun stop() {
+        Overlays.endPinEdit()
         runId++
         previewId++
         previewJob?.cancel()

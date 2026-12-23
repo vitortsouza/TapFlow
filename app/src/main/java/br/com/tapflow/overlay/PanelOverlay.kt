@@ -107,6 +107,21 @@ class PanelOverlay(private val ctx: Context) {
         scope.cancel()
     }
 
+    /** Remove e readiciona a janela para ficar acima dos pinos em modo de edição. */
+    fun bringToFront() {
+        val r = root ?: return
+        val p = lp ?: return
+        hideMenu()
+        runCatching { wm.removeViewImmediate(r) }
+        if (runCatching { wm.addView(r, p) }.isFailure) {
+            root = null
+            view = null
+            lp = null
+            return
+        }
+        render()
+    }
+
     private fun applySize(pill: PanelView) {
         val p = lp ?: return
         val scale = settings.panelScale / 100f
@@ -222,6 +237,14 @@ class PanelOverlay(private val ctx: Context) {
         items.add("Abrir TapFlow" to { hideMenu(); Overlays.openApp() })
         items.add("▶ Rodar script…" to { showScriptsMenu() })
         items.add("● Gravar agora" to { startRecord() })
+        if (Player.state.value.running) {
+            items.add(
+                (if (Overlays.isPinEditing) "✓ Concluir ajuste de pinos" else "✥ Ajustar pinos") to {
+                    hideMenu()
+                    Overlays.setPinEditMode(!Overlays.isPinEditing)
+                }
+            )
+        }
         items.add(repeatLabel() to { cycleRepeat(); hideMenu(); showMenu() })
         items.add(
             (if (Player.state.value.pointsVisible) "Ocultar cliques" else "Mostrar cliques") to {
