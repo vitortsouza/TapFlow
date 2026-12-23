@@ -48,9 +48,10 @@ class SettingsActivity : Activity() {
         val header = Ui.row(this)
         val back = Ui.tv(this, "‹", 28f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
+            contentDescription = "Voltar"
             setOnClickListener { finish() }
         }
-        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@SettingsActivity, 36f), Ui.dp(this@SettingsActivity, 44f)))
+        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this@SettingsActivity, 44f), Ui.dp(this@SettingsActivity, 44f)))
         header.addView(Ui.tv(this, "Ajustes", 24f, Ui.FG, true))
         root.addView(header)
         root.addView(Ui.spacer(this, 14f))

@@ -639,6 +639,10 @@ class RecordOverlay(
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
         }
 
+        init {
+            contentDescription = "Barra de gravação: Desfazer, Pinos, Pausar ou Ajustar pinos, Parar"
+        }
+
         fun render(s: BarState) {
             state = s
             invalidate()

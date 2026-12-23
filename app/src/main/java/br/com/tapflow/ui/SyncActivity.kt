@@ -53,9 +53,10 @@ class SyncActivity : Activity() {
         val header = Ui.row(this)
         val back = Ui.tv(this, "‹", 28f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
+            contentDescription = "Voltar"
             setOnClickListener { finish() }
         }
-        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this, 36f), Ui.dp(this, 44f)))
+        header.addView(back, LinearLayout.LayoutParams(Ui.dp(this, 44f), Ui.dp(this, 44f)))
         header.addView(Ui.tv(this, "Sincronização online", 24f, Ui.FG, true))
         root.addView(header)
         root.addView(Ui.spacer(this, 14f))

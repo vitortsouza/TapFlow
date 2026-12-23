@@ -34,6 +34,11 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private val repo by lazy { ScriptRepo(this) }
 
+    private companion object {
+        @Volatile
+        private var autoSyncRunning = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         br.com.tapflow.data.TapLog.init(this)
@@ -140,12 +145,14 @@ class MainActivity : Activity() {
         val importBtn = Ui.tv(this, "⤓", 20f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
             isClickable = true
+            contentDescription = "Importar backup"
             setOnClickListener { importFile() }
         }
         head.addView(importBtn, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 38f), Ui.dp(this@MainActivity, 40f)))
         val settingsBtn = Ui.tv(this, "⚙", 20f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
             isClickable = true
+            contentDescription = "Ajustes"
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
         head.addView(settingsBtn, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 38f), Ui.dp(this@MainActivity, 40f)))
@@ -248,19 +255,25 @@ class MainActivity : Activity() {
         if (!sync.isConfigured) return
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         if (settings.lastAutoSyncDay == today) return
-        settings.lastAutoSyncDay = today
-        val app = applicationContext
+        if (autoSyncRunning) return
+        autoSyncRunning = true
         CoroutineScope(Dispatchers.IO).launch {
-            val result = sync.sync()
-            result.onSuccess { (pushed, pulled) ->
-                TapLog.i("Sync", "sync automático: $pushed enviados, $pulled recebidos")
-                if (pushed > 0 || pulled > 0) {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        if (!isFinishing && !isDestroyed) build()
+            try {
+                val result = sync.sync()
+                result.onSuccess { (pushed, pulled) ->
+                    settings.lastAutoSyncDay = today
+                    TapLog.i("Sync", "sync automático: $pushed enviados, $pulled recebidos")
+                    if (pushed > 0 || pulled > 0) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            if (!isFinishing && !isDestroyed) build()
+                        }
                     }
+                }.onFailure { e ->
+                    // nao marca o dia: tenta de novo na proxima abertura do app
+                    TapLog.e("Sync", "sync automático falhou: ${e.message}", e)
                 }
-            }.onFailure { e ->
-                TapLog.e("Sync", "sync automático falhou: ${e.message}", e)
+            } finally {
+                autoSyncRunning = false
             }
         }
     }
@@ -321,6 +334,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = Ui.rounded(Ui.ACCENT, 20f, this@MainActivity)
             isClickable = true
+            contentDescription = "Executar ${script.name}"
             setOnClickListener { run(script) }
         }
         card.addView(play, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 40f), Ui.dp(this@MainActivity, 40f)).apply {
@@ -330,6 +344,7 @@ class MainActivity : Activity() {
         val more = Ui.tv(this, "⋮", 20f, Ui.FG, true).apply {
             gravity = Gravity.CENTER
             isClickable = true
+            contentDescription = "Opções de ${script.name}"
             setOnClickListener { showMenu(script) }
         }
         card.addView(more, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36f), Ui.dp(this@MainActivity, 40f)))

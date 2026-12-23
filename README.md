@@ -41,8 +41,11 @@ Instalar no aparelho: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 ## Recursos
 
 - Gravar taps, toques longos, swipes (com o caminho real) e pausas.
-- Editar passos: reordenar, mudar atraso/duração/posição, inserir, duplicar, excluir, **desfazer/refazer** (20 níveis), repetir com deslocamento.
+- Editar passos: reordenar, mudar atraso/duração/posição (mini-mapa ou X/Y em %), inserir, duplicar, excluir, **desfazer/refazer** (20 níveis), repetir com deslocamento.
+- **Loops**: envolver passos em Início/Fim do loop (N repetições) e chamar **subscripts** com repetição; validação de loops e ciclos antes de rodar.
+- **Pinos durante a gravação**: ver/ocultar na barra; na pausa, o botão *Ajustar* permite arrastar os pinos para corrigir a posição. Rascunho da gravação é recuperável se o serviço cair.
 - Reproduzir com loop, intervalo, velocidade, variação humana e "parar após N".
+- **Sincronização automática opcional** ao abrir o app (1× por dia).
 - Painel flutuante (pílula 252×48 dp) com ▶/⏸, ⏺, ⏹, olho, recolher e menu com lista de gravações.
 - Pinos numerados mostrando cada clique.
 - Gatilho por texto/ID de botão/notificação, agendamento diário, gestos de 2 dedos.
